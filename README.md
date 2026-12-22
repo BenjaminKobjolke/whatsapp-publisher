@@ -58,3 +58,7 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy src tests
 ```
+
+## License
+
+[MIT](LICENSE)
