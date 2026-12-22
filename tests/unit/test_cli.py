@@ -1,10 +1,12 @@
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from statistics_api_supplier.testing import api_stub
 
 from tests.helpers import make_images, make_post
 from whatsapp_publisher.cli import main
@@ -64,6 +66,35 @@ def test_unusable_database_exits_1(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
 def test_sync_exit_code(outcome: object, code: int) -> None:
     with patch.object(Collector, "sync_views", side_effect=[outcome]):
         assert main(["sync"]) == code
+
+
+def test_submit_sends_the_stored_posts(
+    env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with StatusStore(env) as store:
+        store.add_post(make_post(posted_at=int(time.time())))
+    monkeypatch.setenv("WAP_STATISTICS_API_KEY", "supplier-secret")
+    with api_stub(201, {"stored": True}) as (url, requests):
+        monkeypatch.setenv("WAP_STATISTICS_API_URL", url)
+        assert main(["submit"]) == 0
+    assert requests[0].body["posts"][0]["file_name"] == "01.jpg"
+    assert "1 posts" in capsys.readouterr().out
+
+
+def test_submit_without_settings_exits_1(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["submit"]) == 1
+    assert "WAP_STATISTICS_API_URL" in capsys.readouterr().err
+
+
+def test_refused_submit_exits_1_without_showing_the_key(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("WAP_STATISTICS_API_KEY", "supplier-secret")
+    with api_stub(401, {"error": True, "message": "Unknown key"}) as (url, _):
+        monkeypatch.setenv("WAP_STATISTICS_API_URL", url)
+        assert main(["submit"]) == 1
+    output = capsys.readouterr()
+    assert "Unknown key" in output.err and "supplier-secret" not in output.out + output.err
 
 
 def test_ctrl_c_ends_listen_cleanly_and_closes_the_store() -> None:

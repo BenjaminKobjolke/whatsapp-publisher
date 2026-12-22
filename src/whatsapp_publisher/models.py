@@ -1,6 +1,7 @@
 """Validated WAHA payloads and the typed values shared by operations and storage."""
 
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -52,6 +53,35 @@ class SyncResult:
     synced: int
     failed: int
     views: int  # total over the synced posts
+
+
+@dataclass(frozen=True)
+class RunPost:
+    message_id: str
+    file_name: str
+    file_path: str
+    posted_at: str
+    views: int
+    likes: int
+
+
+@dataclass(frozen=True)
+class RunDay:
+    date: str
+    views: int
+    likes: int
+
+
+@dataclass(frozen=True)
+class WhatsappRun:
+    """Body of POST /api/v1/whatsapp/runs; the field names of these three classes are the wire format."""
+
+    fetched_at: str
+    posts: list[RunPost]
+    daily: list[RunDay]
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self))
 
 
 def parse_message_id(raw: Any) -> str:

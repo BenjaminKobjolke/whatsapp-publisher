@@ -15,3 +15,7 @@ class WahaError(AppError):
 
 class PublishError(AppError):
     """Images could not be selected or posted."""
+
+
+class SubmitError(AppError):
+    """The statistics API did not store the run."""

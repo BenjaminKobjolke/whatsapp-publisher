@@ -1,5 +1,5 @@
 import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, patch
 
 import pytest
 from websockets.exceptions import ConnectionClosedError
@@ -9,9 +9,10 @@ from websockets.sync.client import ClientConnection
 from tests.helpers import SETTINGS, make_post, reaction_event
 from whatsapp_publisher import collector as collector_module
 from whatsapp_publisher.collector import Collector
-from whatsapp_publisher.errors import WahaError
-from whatsapp_publisher.models import SyncResult, View
+from whatsapp_publisher.errors import SubmitError, WahaError
+from whatsapp_publisher.models import SyncResult, View, WhatsappRun
 from whatsapp_publisher.store import StatusStore
+from whatsapp_publisher.submitter import Submitter
 from whatsapp_publisher.waha_client import WahaClient
 
 
@@ -81,4 +82,48 @@ def test_listen_polls_views_despite_constant_messages(client: MagicMock, store: 
 def test_listen_keeps_running_when_session_is_logged_out(client: MagicMock, store: StatusStore) -> None:
     client.require_working.side_effect = WahaError("SCAN_QR_CODE")
     _listen(Collector(client, store, SETTINGS), _connection(reaction_event(), KeyboardInterrupt()))
+    assert store.stats()[0].emojis == ("💚",)
+
+
+@pytest.fixture
+def submitter() -> MagicMock:
+    mock = MagicMock(spec=Submitter)
+    mock.submit.return_value = WhatsappRun("2026-12-22T21:00:00+00:00", [], [])
+    return mock
+
+
+def test_listen_submits_after_the_first_poll_then_hourly(
+    client: MagicMock, store: StatusStore, submitter: MagicMock
+) -> None:
+    now = 1000.0
+    polls_before_submit: list[int] = []
+    messages: list[str | None] = [reaction_event(), reaction_event(), reaction_event(), None]
+
+    def submit() -> object:
+        polls_before_submit.append(client.get_views.call_count)
+        return DEFAULT
+
+    def receive(timeout: float) -> str:
+        nonlocal now
+        now += 1800  # half an hour per message
+        message = messages.pop(0)
+        if message is None:
+            raise KeyboardInterrupt
+        return message
+
+    submitter.submit.side_effect = submit
+    connection = _connection()
+    connection.recv.side_effect = receive
+    with patch("whatsapp_publisher.collector.time.monotonic", side_effect=lambda: now):
+        _listen(Collector(client, store, SETTINGS, submitter), connection)
+    assert polls_before_submit == [1, 3]  # at 0 and 60 minutes, not at 30 and 90
+
+
+def test_failed_submit_neither_ends_listen_nor_repeats_after_a_reconnect(
+    client: MagicMock, store: StatusStore, submitter: MagicMock
+) -> None:
+    submitter.submit.side_effect = SubmitError("API down")
+    dropped = _connection(ConnectionClosedError(None, None))
+    _listen(Collector(client, store, SETTINGS, submitter), dropped, _connection(reaction_event(), KeyboardInterrupt()))
+    submitter.submit.assert_called_once()
     assert store.stats()[0].emojis == ("💚",)

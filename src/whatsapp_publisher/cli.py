@@ -11,10 +11,12 @@ from pathlib import Path
 
 from whatsapp_publisher.app_logger import AppLogger
 from whatsapp_publisher.collector import Collector
-from whatsapp_publisher.errors import AppError
+from whatsapp_publisher.constants import ENV_STATISTICS_API_KEY, ENV_STATISTICS_API_URL
+from whatsapp_publisher.errors import AppError, ConfigError
 from whatsapp_publisher.publisher import Publisher
 from whatsapp_publisher.settings import DEFAULT_LOG_LEVEL, Settings
 from whatsapp_publisher.store import StatusStore
+from whatsapp_publisher.submitter import Submitter
 from whatsapp_publisher.waha_client import WahaClient
 
 EXIT_OK = 0
@@ -31,7 +33,8 @@ def create_argument_parser() -> argparse.ArgumentParser:
     publish.add_argument("folder", type=Path)
     publish.add_argument("--dry-run", action="store_true", help="list the images without posting them")
     commands.add_parser("sync", help="fetch the views of all live posts once")
-    commands.add_parser("listen", help="record likes, and views every few minutes, until Ctrl-C")
+    commands.add_parser("listen", help="record likes, and views every few minutes, until Ctrl-C; submit hourly")
+    commands.add_parser("submit", help="send the recorded views and likes to the statistics API once")
     commands.add_parser("stats", help="print views and likes per post")
     return parser
 
@@ -63,13 +66,25 @@ def _stats(store: StatusStore) -> int:
     return EXIT_OK
 
 
+def _submit(submitter: Submitter | None) -> int:
+    if submitter is None:
+        raise ConfigError(f"{ENV_STATISTICS_API_URL} and {ENV_STATISTICS_API_KEY} are not set, see .env.example")
+    run = submitter.submit()
+    print(f"{len(run.posts)} posts and {len(run.daily)} days submitted")
+    return EXIT_OK
+
+
 def _run(args: argparse.Namespace, settings: Settings) -> int:
     with StatusStore(settings.db_path) as store, WahaClient(settings) as client:
         if args.command == "publish":
             return _publish(Publisher(client, store, settings.session), args.folder, args.dry_run)
         if args.command == "stats":
             return _stats(store)
-        collector = Collector(client, store, settings)
+        api = settings.statistics_api
+        submitter = Submitter(api, store, settings.session) if api else None
+        if args.command == "submit":
+            return _submit(submitter)
+        collector = Collector(client, store, settings, submitter)
         if args.command == "sync":
             return _sync(collector)
         try:

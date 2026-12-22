@@ -1,4 +1,4 @@
-"""Fixed values of the WAHA API and of this tool."""
+"""Fixed values of the WAHA API, the statistics API and of this tool."""
 
 SESSION_PATH = "/api/sessions/{session}"
 IMAGE_STATUS_PATH = "/api/{session}/status/image"
@@ -15,6 +15,13 @@ IMAGE_MIMETYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/p
 
 STATUS_LIFETIME_SECONDS = 24 * 60 * 60
 VIEW_POLL_SECONDS = 5 * 60
+SUBMIT_SECONDS = 60 * 60
 RECONNECT_DELAY_SECONDS = 5
 # WAHA answers only after WhatsApp Web has uploaded the image.
 REQUEST_TIMEOUT_SECONDS = 120
+
+SUPPLIER_TYPE = "whatsapp"
+ENV_STATISTICS_API_URL = "WAP_STATISTICS_API_URL"
+ENV_STATISTICS_API_KEY = "WAP_STATISTICS_API_KEY"
+# UTC days sent per run, today included.
+SUBMIT_DAYS = 30

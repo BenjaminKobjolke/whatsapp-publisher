@@ -1,5 +1,6 @@
-"""Collect views (polled) and reactions (websocket events)."""
+"""Collect views (polled) and reactions (websocket events) and submit them hourly."""
 
+import math
 import time
 from urllib.parse import urlencode
 
@@ -12,23 +13,29 @@ from whatsapp_publisher.constants import (
     API_KEY_HEADER,
     EVENT_REACTION,
     RECONNECT_DELAY_SECONDS,
+    SUBMIT_SECONDS,
     VIEW_POLL_SECONDS,
     WEBSOCKET_PATH,
     WS_POLICY_VIOLATION,
 )
-from whatsapp_publisher.errors import WahaError
+from whatsapp_publisher.errors import SubmitError, WahaError
 from whatsapp_publisher.models import SyncResult, parse_reaction
 from whatsapp_publisher.settings import Settings
 from whatsapp_publisher.store import StatusStore
+from whatsapp_publisher.submitter import Submitter
 from whatsapp_publisher.waha_client import WahaClient
 
 
 class Collector:
-    def __init__(self, client: WahaClient, store: StatusStore, settings: Settings) -> None:
+    def __init__(
+        self, client: WahaClient, store: StatusStore, settings: Settings, submitter: Submitter | None = None
+    ) -> None:
         self._client = client
         self._store = store
         self._settings = settings
+        self._submitter = submitter
         self._next_poll = 0.0
+        self._next_submit = 0.0 if submitter else math.inf
 
     def sync_views(self) -> SyncResult:
         """Fetch the viewers of all live posts; one failing post does not stop the others."""
@@ -46,7 +53,9 @@ class Collector:
         return SyncResult(synced, failed, total)
 
     def listen(self) -> None:
-        """Store reactions and poll views until interrupted."""
+        """Store reactions, poll views and submit until interrupted."""
+        if self._submitter is None:
+            AppLogger.info("Statistics API is not configured, nothing will be submitted")
         query = urlencode(
             {API_KEY_HEADER: self._settings.api_key, "session": self._settings.session, "events": EVENT_REACTION}
         )
@@ -68,8 +77,12 @@ class Collector:
             if time.monotonic() >= self._next_poll:
                 self._poll_views()
                 self._next_poll = time.monotonic() + VIEW_POLL_SECONDS
+            if self._submitter and time.monotonic() >= self._next_submit:
+                self._submit(self._submitter)
+                self._next_submit = time.monotonic() + SUBMIT_SECONDS
             try:
-                message = connection.recv(timeout=max(0.0, self._next_poll - time.monotonic()))
+                deadline = min(self._next_poll, self._next_submit)
+                message = connection.recv(timeout=max(0.0, deadline - time.monotonic()))
             except TimeoutError:
                 continue
             self._handle(message)
@@ -80,6 +93,13 @@ class Collector:
             AppLogger.info("Views updated", posts=result.synced, failed=result.failed, views=result.views)
         except WahaError as error:
             AppLogger.warning("Views not updated", error=error)
+
+    def _submit(self, submitter: Submitter) -> None:
+        try:
+            run = submitter.submit()
+            AppLogger.info("Statistics submitted", posts=len(run.posts), days=len(run.daily))
+        except SubmitError as error:
+            AppLogger.warning("Statistics not submitted, next attempt in an hour", error=error)
 
     def _handle(self, message: str | bytes) -> None:
         try:
