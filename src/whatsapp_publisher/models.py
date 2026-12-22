@@ -148,7 +148,7 @@ class _ReactionContent(BaseModel):
 
 class _ReactionPayload(BaseModel):
     participant: ContactId
-    timestamp: int
+    timestamp: float  # seconds, with a fraction
     reaction: _ReactionContent
 
 
@@ -163,4 +163,4 @@ def parse_reaction(message: str | bytes) -> Reaction | None:
     if event.event != EVENT_REACTION:
         return None
     payload = _ReactionPayload.model_validate(event.payload)
-    return Reaction(payload.reaction.message_id, payload.participant, payload.reaction.text, payload.timestamp)
+    return Reaction(payload.reaction.message_id, payload.participant, payload.reaction.text, int(payload.timestamp))

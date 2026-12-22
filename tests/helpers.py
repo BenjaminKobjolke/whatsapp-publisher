@@ -28,7 +28,7 @@ def reaction_event(message_id: str = "AAA", text: str = "💚", sender: str = "1
                 "id": "false_status@broadcast_R1_1@c.us",
                 "from": sender,
                 "participant": sender,
-                "timestamp": NOW,
+                "timestamp": NOW + 0.548,  # WAHA sends fractional seconds
                 "reaction": {"text": text, "messageId": f"true_status@broadcast_{message_id}_9@lid"},
             },
         }
