@@ -11,10 +11,13 @@ overview, see the [README](../README.md).
 | `listen` | Until Ctrl-C | Websocket for likes, HTTP for views | `views`, `reactions` |
 | `sync` | Once | HTTP | `views` |
 | `stats` | Once | Nothing, reads the database only | Nothing |
+| `submit` | Once | Nothing, sends the database content to statistics-api | Nothing |
 
 `listen` is separate because WAHA has no request that returns likes. It announces each like once, over
 the websocket, so likes given while `listen` is not running can be lost. Views can be requested at any
 time while the status is live. `listen` does so every 5 minutes, `sync` once.
+
+`submit` and the hourly submit of `listen` are described in [STATISTICS_API.md](STATISTICS_API.md).
 
 ## Publishing
 
@@ -74,4 +77,4 @@ SQLite file at `DB_PATH`. Times are Unix seconds.
 ## Code
 
 All in `src/whatsapp_publisher/`: `cli.py` (commands), `publisher.py` (posting), `collector.py` (views and
-likes), `waha_client.py` (HTTP), `store.py` (SQLite), `models.py` (payload validation).
+likes), `submitter.py` (statistics API), `waha_client.py` (HTTP), `store.py` (SQLite), `models.py` (payload validation).

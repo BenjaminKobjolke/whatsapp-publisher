@@ -1,12 +1,15 @@
 # WhatsApp Publisher
 
 Command line tool that posts images to your WhatsApp status through a local
-[WAHA](https://waha.devlike.pro/) server and records views and likes in a SQLite file.
+[WAHA](https://waha.devlike.pro/) server and records views and likes in a SQLite file. It can also submit
+them to statistics-api, which feeds the statistics dashboard.
 
 ## Requirements
 
 - Windows with [uv](https://docs.astral.sh/uv/)
 - A running WAHA server using the WEBJS engine, with a session that is logged in (status `WORKING`)
+- The private `statistics-api-supplier-library`, checked out at `../../Intern/statistics-api-supplier-library`
+  relative to this repository. Without access to it, the tool cannot be installed.
 
 Python packages: `httpx`, `pydantic`, `websockets`.
 
@@ -24,14 +27,16 @@ start.bat listen
 start.bat publish "D:\path\to\images"
 start.bat sync
 start.bat stats
+start.bat submit
 ```
 
 | Command | What it does |
 |---|---|
 | `publish <folder>` | Posts all jpg, jpeg and png files one after another, in filename order. `--dry-run` only lists them. |
-| `listen` | Records likes as they arrive and updates views every 5 minutes, until you press Ctrl-C. |
+| `listen` | Records likes as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
 | `sync` | Updates the views of all posts from the last 24 hours once. |
 | `stats` | Prints views and likes per post. |
+| `submit` | Sends the recorded views and likes of the last 30 days to statistics-api once. |
 
 **Start `listen` before you publish and keep it running.** WAHA reports likes only as live events, so
 likes given while `listen` is not running can be lost. Views can be fetched at any time during the 24 hours.
@@ -40,6 +45,24 @@ If posting fails, `publish` stops. Check on your phone whether the last image we
 same command again: files recorded in the last 24 hours are skipped.
 
 Details: [docs/STATUS_PUBLISHING.md](docs/STATUS_PUBLISHING.md).
+
+## Statistics API (optional)
+
+1. In `statistics-api`, create a supplier. The key is printed once:
+   `tools\create_supplier.bat whatsapp "<name>" --all`
+2. Enter both values in `.env` and restart `listen`:
+
+| Variable | Meaning |
+|---|---|
+| `WAP_STATISTICS_API_URL` | Base URL of statistics-api, for example `http://localhost/statistics-api` |
+| `WAP_STATISTICS_API_KEY` | Supplier key of type `whatsapp`. Never commit it. |
+
+Leave both empty to switch submitting off. Use one supplier per WhatsApp session.
+
+Sent per post: message ID, file name, **complete file path**, posting time, views and likes. Everyone who may
+see the supplier in the dashboard can read the path. Viewer IDs and phone numbers are never sent.
+
+Details: [docs/STATISTICS_API.md](docs/STATISTICS_API.md).
 
 ## Limits
 
@@ -52,6 +75,7 @@ Exit codes: 0 success, 1 failure, 2 invalid arguments, 130 interrupted.
 ## Development
 
 ```bat
+git submodule update --init   :: contract/, test input only
 tools\run_tests.bat
 tools\run_integration_tests.bat
 uv run ruff check .
