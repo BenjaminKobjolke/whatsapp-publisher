@@ -1,0 +1,102 @@
+"""Command line entry point."""
+
+import argparse
+import io
+import os
+import sqlite3
+import sys
+from collections.abc import Sequence
+from datetime import datetime
+from pathlib import Path
+
+from whatsapp_publisher.app_logger import AppLogger
+from whatsapp_publisher.collector import Collector
+from whatsapp_publisher.errors import AppError
+from whatsapp_publisher.publisher import Publisher
+from whatsapp_publisher.settings import DEFAULT_LOG_LEVEL, Settings
+from whatsapp_publisher.store import StatusStore
+from whatsapp_publisher.waha_client import WahaClient
+
+EXIT_OK = 0
+EXIT_FAILED = 1
+EXIT_INTERRUPTED = 130
+
+
+def create_argument_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="whatsapp-publisher", description="Publish images to WhatsApp status and record views and likes."
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    publish = commands.add_parser("publish", help="post all images of a folder in filename order")
+    publish.add_argument("folder", type=Path)
+    publish.add_argument("--dry-run", action="store_true", help="list the images without posting them")
+    commands.add_parser("sync", help="fetch the views of all live posts once")
+    commands.add_parser("listen", help="record likes, and views every few minutes, until Ctrl-C")
+    commands.add_parser("stats", help="print views and likes per post")
+    return parser
+
+
+def _publish(publisher: Publisher, folder: Path, dry_run: bool) -> int:
+    selection = publisher.select(folder)
+    for image in selection:
+        if image.already_posted:
+            print(f"skip  {image.path.name}")
+        elif dry_run:
+            print(f"post  {image.path.name}")
+    if not dry_run:
+        for post in publisher.publish(selection):
+            print(f"posted  {Path(post.file_path).name}", flush=True)
+    return EXIT_OK
+
+
+def _sync(collector: Collector) -> int:
+    result = collector.sync_views()
+    print(f"{result.synced} posts updated, {result.failed} failed, {result.views} views in total")
+    return EXIT_FAILED if result.failed else EXIT_OK
+
+
+def _stats(store: StatusStore) -> int:
+    for entry in store.stats():
+        posted_at = datetime.fromtimestamp(entry.post.posted_at).strftime("%Y-%m-%d %H:%M")
+        name = Path(entry.post.file_path).name
+        print(f"{posted_at}  {name}  {entry.views} views  {len(entry.emojis)} likes  {''.join(entry.emojis)}".rstrip())
+    return EXIT_OK
+
+
+def _run(args: argparse.Namespace, settings: Settings) -> int:
+    with StatusStore(settings.db_path) as store, WahaClient(settings) as client:
+        if args.command == "publish":
+            return _publish(Publisher(client, store, settings.session), args.folder, args.dry_run)
+        if args.command == "stats":
+            return _stats(store)
+        collector = Collector(client, store, settings)
+        if args.command == "sync":
+            return _sync(collector)
+        try:
+            collector.listen()
+        except KeyboardInterrupt:
+            AppLogger.info("Stopped")
+        return EXIT_OK
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = create_argument_parser().parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        # Emojis cannot be encoded in the default code page of a redirected Windows stream.
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
+    AppLogger.configure(DEFAULT_LOG_LEVEL)
+    try:
+        settings = Settings.from_env(os.environ)
+        AppLogger.configure(settings.log_level)
+        return _run(args, settings)
+    except (AppError, OSError, sqlite3.Error) as error:
+        AppLogger.error(str(error), kind=type(error).__name__)
+        return EXIT_FAILED
+    except KeyboardInterrupt:
+        AppLogger.warning("Interrupted. An image being sent may still go online, check your phone.")
+        return EXIT_INTERRUPTED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

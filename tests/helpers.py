@@ -1,0 +1,35 @@
+"""Builders shared by the unit and integration tests."""
+
+import json
+from pathlib import Path
+
+from whatsapp_publisher.models import Post
+from whatsapp_publisher.settings import Settings
+
+NOW = 1_800_000_000
+SETTINGS = Settings("http://waha.test", "secret", "test", Path("unused"))
+
+
+def make_post(message_id: str = "AAA", sha256: str = "hash", posted_at: int = NOW, session: str = "test") -> Post:
+    return Post(message_id=message_id, session=session, file_path="01.jpg", sha256=sha256, posted_at=posted_at)
+
+
+def make_images(folder: Path, *names: str) -> None:
+    for name in names:
+        (folder / name).write_bytes(name.encode())
+
+
+def reaction_event(message_id: str = "AAA", text: str = "💚", sender: str = "1@c.us") -> str:
+    return json.dumps(
+        {
+            "event": "message.reaction",
+            "session": "test",
+            "payload": {
+                "id": "false_status@broadcast_R1_1@c.us",
+                "from": sender,
+                "participant": sender,
+                "timestamp": NOW,
+                "reaction": {"text": text, "messageId": f"true_status@broadcast_{message_id}_9@lid"},
+            },
+        }
+    )
