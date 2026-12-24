@@ -40,6 +40,12 @@ def test_select_filters_and_orders(client: MagicMock, store: StatusStore, images
     assert store.stats() == []
 
 
+def test_select_single_file_ignores_the_rest_of_the_folder(client: MagicMock, store: StatusStore, images: Path) -> None:
+    make_files(images, "1.jpg", "2.jpg", "3.mov")
+    selection = _publisher(client, store).select(images / "2.jpg")
+    assert [item.path.name for item in selection] == ["2.jpg"]
+
+
 def test_unsupported_and_oversized_files_are_all_named(
     client: MagicMock, store: StatusStore, images: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -53,6 +59,8 @@ def test_unsupported_and_oversized_files_are_all_named(
     with pytest.raises(PublishError, match=r"2\.mp4: .*too large.*; 3\.mov: .*not supported") as error:
         publisher.select(images)
     assert "1.jpg" not in str(error.value)
+    with pytest.raises(PublishError, match="not supported"):
+        publisher.select(images / "3.mov")
 
 
 def test_empty_or_missing_folder_is_an_error(client: MagicMock, store: StatusStore, images: Path) -> None:

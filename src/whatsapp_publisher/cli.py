@@ -30,8 +30,8 @@ def create_argument_parser() -> argparse.ArgumentParser:
         description="Publish images and videos to WhatsApp status and record views and likes.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    publish = commands.add_parser("publish", help="post all images and videos of a folder in filename order")
-    publish.add_argument("folder", type=Path)
+    publish = commands.add_parser("publish", help="post one image or video, or all of a folder in filename order")
+    publish.add_argument("path", type=Path, help="file or folder")
     publish.add_argument("--dry-run", action="store_true", help="list the files without posting them")
     commands.add_parser("sync", help="fetch the views of all live posts once")
     commands.add_parser("listen", help="record likes, and views every few minutes, until Ctrl-C; submit hourly")
@@ -40,8 +40,8 @@ def create_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _publish(publisher: Publisher, folder: Path, dry_run: bool) -> int:
-    selection = publisher.select(folder)
+def _publish(publisher: Publisher, path: Path, dry_run: bool) -> int:
+    selection = publisher.select(path)
     for file in selection:
         if file.already_posted:
             print(f"skip  {file.path.name}")
@@ -78,7 +78,7 @@ def _submit(submitter: Submitter | None) -> int:
 def _run(args: argparse.Namespace, settings: Settings) -> int:
     with StatusStore(settings.db_path) as store, WahaClient(settings) as client:
         if args.command == "publish":
-            return _publish(Publisher(client, store, settings.session), args.folder, args.dry_run)
+            return _publish(Publisher(client, store, settings.session), args.path, args.dry_run)
         if args.command == "stats":
             return _stats(store)
         api = settings.statistics_api

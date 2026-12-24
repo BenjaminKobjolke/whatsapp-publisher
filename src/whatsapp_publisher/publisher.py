@@ -1,4 +1,4 @@
-"""Post the images and videos of a folder as status, in filename order."""
+"""Post a single image or video, or those of a folder in filename order, as status."""
 
 import hashlib
 import time
@@ -28,23 +28,26 @@ class Publisher:
         self._store = store
         self._session = session
 
-    def select(self, folder: Path) -> list[SelectedFile]:
-        """List the files in posting order and mark those that are already online.
+    def select(self, source: Path) -> list[SelectedFile]:
+        """List the file, or the files of the folder in posting order, and mark those that are already online.
 
         One file that cannot be posted rejects the whole folder, so that a run does not stop halfway.
         """
-        if not folder.is_dir():
-            raise PublishError(f"Not a folder: {folder}")
-        paths = sorted(
-            (
-                path
-                for path in folder.iterdir()
-                if path.is_file() and not path.name.startswith(".") and path.name.lower() not in IGNORED_FILES
-            ),
-            key=lambda path: path.name,
-        )
+        if source.is_file():
+            paths = [source]
+        elif source.is_dir():
+            paths = sorted(
+                (
+                    path
+                    for path in source.iterdir()
+                    if path.is_file() and not path.name.startswith(".") and path.name.lower() not in IGNORED_FILES
+                ),
+                key=lambda path: path.name,
+            )
+        else:
+            raise PublishError(f"Not a file or folder: {source}")
         if not paths:
-            raise PublishError(f"No {', '.join(MEDIA_MIMETYPES)} files in {folder}")
+            raise PublishError(f"No {', '.join(MEDIA_MIMETYPES)} files in {source}")
         problems = [f"{path.name}: {problem}" for path in paths if (problem := _find_problem(path))]
         if problems:
             raise PublishError(f"Nothing was posted. Fix or remove these files: {'; '.join(problems)}")
