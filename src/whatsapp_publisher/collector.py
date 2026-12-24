@@ -13,6 +13,7 @@ from whatsapp_publisher.constants import (
     API_KEY_HEADER,
     EVENT_MESSAGE,
     EVENT_REACTION,
+    MAX_RECEIVE_WAIT_SECONDS,
     RECONNECT_DELAY_SECONDS,
     SUBMIT_SECONDS,
     VIEW_POLL_SECONDS,
@@ -87,8 +88,8 @@ class Collector:
                 self._submit(self._submitter)
                 self._next_submit = time.monotonic() + SUBMIT_SECONDS
             try:
-                deadline = min(self._next_poll, self._next_submit)
-                message = connection.recv(timeout=max(0.0, deadline - time.monotonic()))
+                remaining = min(self._next_poll, self._next_submit) - time.monotonic()
+                message = connection.recv(timeout=min(max(0.0, remaining), MAX_RECEIVE_WAIT_SECONDS))
             except TimeoutError:
                 continue
             self._handle(message)

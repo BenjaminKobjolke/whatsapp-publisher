@@ -30,6 +30,8 @@ VIEW_POLL_SECONDS = 5 * 60
 SUBMIT_SECONDS = 60 * 60
 PROGRESS_SECONDS = 10
 RECONNECT_DELAY_SECONDS = 5
+# Windows delivers Ctrl-C only between two waits for a message.
+MAX_RECEIVE_WAIT_SECONDS = 1
 # WAHA answers only after WhatsApp Web has uploaded the image.
 REQUEST_TIMEOUT_SECONDS = 120
 # WAHA also converts a video before it uploads it.

@@ -93,6 +93,14 @@ def test_listen_polls_views_despite_constant_messages(client: MagicMock, store: 
     assert client.get_views.call_count == 3
 
 
+def test_listen_waits_briefly_so_that_ctrl_c_works_on_windows(client: MagicMock, store: StatusStore) -> None:
+    connection = _connection(TimeoutError(), reaction_event(), KeyboardInterrupt())
+    _listen(Collector(client, store, SETTINGS), connection)
+    assert all(call.kwargs["timeout"] <= 1 for call in connection.recv.call_args_list)
+    assert client.get_views.call_count == 1
+    assert store.stats()[0].emojis == ("💚",)
+
+
 def test_listen_keeps_running_when_session_is_logged_out(client: MagicMock, store: StatusStore) -> None:
     client.require_working.side_effect = WahaError("SCAN_QR_CODE")
     _listen(Collector(client, store, SETTINGS), _connection(reaction_event(), KeyboardInterrupt()))
