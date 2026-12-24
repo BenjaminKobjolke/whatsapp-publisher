@@ -14,7 +14,7 @@ def make_post(message_id: str = "AAA", sha256: str = "hash", posted_at: int = NO
     return Post(message_id=message_id, session=session, file_path="01.jpg", sha256=sha256, posted_at=posted_at)
 
 
-def make_images(folder: Path, *names: str) -> None:
+def make_files(folder: Path, *names: str) -> None:
     for name in names:
         (folder / name).write_bytes(name.encode())
 

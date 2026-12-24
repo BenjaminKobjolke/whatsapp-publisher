@@ -1,7 +1,7 @@
 """Fixed values of the WAHA API, the statistics API and of this tool."""
 
 SESSION_PATH = "/api/sessions/{session}"
-IMAGE_STATUS_PATH = "/api/{session}/status/image"
+MEDIA_STATUS_PATH = "/api/{session}/status/{kind}"
 STATUS_MESSAGE_PATH = "/api/{session}/chats/status@broadcast/messages/{message_id}"
 WEBSOCKET_PATH = "/ws"
 
@@ -11,7 +11,12 @@ EVENT_REACTION = "message.reaction"
 # WAHA accepts the socket first and then closes it with this code when the API key is wrong.
 WS_POLICY_VIOLATION = 1008
 
-IMAGE_MIMETYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+MEDIA_MIMETYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".mp4": "video/mp4"}
+VIDEO_KIND = "video"
+# WAHA accepts 50 MB of JSON. 4 KB are kept for the fields around the data; base64 turns 3 bytes into 4.
+MAX_FILE_BYTES = (50 * 1024 * 1024 - 4096) // 4 * 3
+# Windows creates these by itself.
+IGNORED_FILES = {"thumbs.db", "desktop.ini"}
 
 STATUS_LIFETIME_SECONDS = 24 * 60 * 60
 VIEW_POLL_SECONDS = 5 * 60
@@ -19,6 +24,8 @@ SUBMIT_SECONDS = 60 * 60
 RECONNECT_DELAY_SECONDS = 5
 # WAHA answers only after WhatsApp Web has uploaded the image.
 REQUEST_TIMEOUT_SECONDS = 120
+# WAHA also converts a video before it uploads it.
+VIDEO_TIMEOUT_SECONDS = 600
 
 SUPPLIER_TYPE = "whatsapp"
 ENV_STATISTICS_API_URL = "WAP_STATISTICS_API_URL"

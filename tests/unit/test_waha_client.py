@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests.helpers import NOW, SETTINGS, make_images
+from tests.helpers import NOW, SETTINGS, make_files
 from whatsapp_publisher.errors import WahaError
 from whatsapp_publisher.models import View
 from whatsapp_publisher.waha_client import WahaClient
@@ -32,18 +32,27 @@ def test_require_working_names_the_actual_status() -> None:
             client.require_working()
 
 
-def test_post_image_sends_base64_file(tmp_path: Path) -> None:
-    make_images(tmp_path, "a.png")
+@pytest.mark.parametrize(
+    ("name", "kind", "mimetype", "extra", "timeout"),
+    [("a.png", "image", "image/png", {}, 120), ("a.MP4", "video", "video/mp4", {"convert": True}, 600)],
+)
+def test_post_media_sends_base64_file(
+    tmp_path: Path, name: str, kind: str, mimetype: str, extra: dict[str, bool], timeout: int
+) -> None:
+    make_files(tmp_path, name)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/test/status/image"
-        file = json.loads(request.content)["file"]
-        assert (file["mimetype"], file["filename"]) == ("image/png", "a.png")
-        assert base64.b64decode(file["data"]) == b"a.png"
+        assert request.url.path == f"/api/test/status/{kind}"
+        assert request.extensions["timeout"]["read"] == timeout
+        body = json.loads(request.content)
+        file = body.pop("file")
+        assert (file["mimetype"], file["filename"]) == (mimetype, name)
+        assert base64.b64decode(file["data"]) == (tmp_path / name).read_bytes()
+        assert body == extra
         return httpx.Response(201, json={"id": {"id": "AAA"}})
 
     with _client(handler) as client:
-        assert client.post_image(tmp_path / "a.png") == "AAA"
+        assert client.post_media(tmp_path / name) == "AAA"
 
 
 def test_get_views() -> None:

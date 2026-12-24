@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from websockets.sync.server import Server, ServerConnection, serve
 
-from tests.helpers import make_images, reaction_event
+from tests.helpers import make_files, reaction_event
 from whatsapp_publisher import collector as collector_module
 from whatsapp_publisher.cli import main
 from whatsapp_publisher.settings import Settings
@@ -82,11 +82,11 @@ def test_publish_sync_listen_stats(
     db_path = set_env(http_url)
     images = tmp_path / "images"
     images.mkdir()
-    make_images(images, "02.jpg", "01.jpg")
+    make_files(images, "02.jpg", "01.mp4")
 
     assert main(["publish", str(images)]) == 0
     assert main(["publish", str(images)]) == 0
-    assert FakeWaha.posted == ["01.jpg", "02.jpg"]
+    assert FakeWaha.posted == ["01.mp4", "02.jpg"]
     assert main(["sync"]) == 0
 
     # Ctrl-C cannot be sent to one thread, so the next poll after the like arrived raises it instead.
@@ -109,5 +109,5 @@ def test_publish_sync_listen_stats(
     capsys.readouterr()
     assert main(["stats"]) == 0
     first, second = capsys.readouterr().out.splitlines()
-    assert "01.jpg" in first and "1 views" in first and "1 likes" in first and "💚" in first
+    assert "01.mp4" in first and "1 views" in first and "1 likes" in first and "💚" in first
     assert "02.jpg" in second and "1 views" in second and "0 likes" in second

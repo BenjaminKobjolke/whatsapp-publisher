@@ -10,12 +10,14 @@ from pydantic import BaseModel, ValidationError
 
 from whatsapp_publisher.constants import (
     API_KEY_HEADER,
-    IMAGE_MIMETYPES,
-    IMAGE_STATUS_PATH,
+    MEDIA_MIMETYPES,
+    MEDIA_STATUS_PATH,
     REQUEST_TIMEOUT_SECONDS,
     SESSION_PATH,
     SESSION_WORKING,
     STATUS_MESSAGE_PATH,
+    VIDEO_KIND,
+    VIDEO_TIMEOUT_SECONDS,
 )
 from whatsapp_publisher.errors import WahaError
 from whatsapp_publisher.models import MessageResponse, SentMessage, SessionInfo, View
@@ -30,7 +32,6 @@ class WahaClient:
         self._http = httpx.Client(
             base_url=settings.waha_url,
             headers={API_KEY_HEADER: settings.api_key},
-            timeout=REQUEST_TIMEOUT_SECONDS,
             transport=transport,
         )
 
@@ -51,14 +52,22 @@ class WahaClient:
                 "Start it in the WAHA dashboard and scan the QR code."
             )
 
-    def post_image(self, path: Path) -> str:
-        """Post an image as status and return its message ID."""
+    def post_media(self, path: Path) -> str:
+        """Post an image or video as status and return its message ID."""
+        mimetype = MEDIA_MIMETYPES[path.suffix.lower()]
+        kind = mimetype.split("/")[0]
         file = {
-            "mimetype": IMAGE_MIMETYPES[path.suffix.lower()],
+            "mimetype": mimetype,
             "filename": path.name,
             "data": base64.b64encode(path.read_bytes()).decode("ascii"),
         }
-        return self._request("POST", IMAGE_STATUS_PATH.format(session=self._session), SentMessage, {"file": file}).id
+        body: dict[str, object] = {"file": file}
+        timeout = REQUEST_TIMEOUT_SECONDS
+        if kind == VIDEO_KIND:
+            body["convert"] = True  # WhatsApp plays only H.264 mp4
+            timeout = VIDEO_TIMEOUT_SECONDS
+        url = MEDIA_STATUS_PATH.format(session=self._session, kind=kind)
+        return self._request("POST", url, SentMessage, body, timeout).id
 
     def get_views(self, message_id: str) -> list[View]:
         path = STATUS_MESSAGE_PATH.format(session=self._session, message_id=message_id)
@@ -68,10 +77,15 @@ class WahaClient:
         return views
 
     def _request(
-        self, method: str, path: str, model: type[ResponseModel], body: dict[str, object] | None = None
+        self,
+        method: str,
+        path: str,
+        model: type[ResponseModel],
+        body: dict[str, object] | None = None,
+        timeout: int = REQUEST_TIMEOUT_SECONDS,
     ) -> ResponseModel:
         try:
-            response = self._http.request(method, path, json=body)
+            response = self._http.request(method, path, json=body, timeout=timeout)
             response.raise_for_status()
             return model.model_validate_json(response.content)
         except httpx.HTTPStatusError as error:

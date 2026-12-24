@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 from statistics_api_supplier.testing import api_stub
 
-from tests.helpers import make_images, make_post
+from tests.helpers import make_files, make_post
 from whatsapp_publisher.cli import main
 from whatsapp_publisher.collector import Collector
 from whatsapp_publisher.errors import WahaError
@@ -38,11 +38,11 @@ def test_invalid_arguments_exit_2(argv: list[str]) -> None:
 def test_dry_run_lists_without_posting(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     images = tmp_path / "images"
     images.mkdir()
-    make_images(images, "2.jpg", "1.jpg")
-    with patch("whatsapp_publisher.waha_client.WahaClient.post_image") as post_image:
+    make_files(images, "2.jpg", "1.mp4")
+    with patch("whatsapp_publisher.waha_client.WahaClient.post_media") as post_media:
         assert main(["publish", str(images), "--dry-run"]) == 0
-    post_image.assert_not_called()
-    assert [line.split()[-1] for line in capsys.readouterr().out.splitlines()] == ["1.jpg", "2.jpg"]
+    post_media.assert_not_called()
+    assert [line.split()[-1] for line in capsys.readouterr().out.splitlines()] == ["1.mp4", "2.jpg"]
 
 
 def test_stats_output(env: Path, capsys: pytest.CaptureFixture[str]) -> None:

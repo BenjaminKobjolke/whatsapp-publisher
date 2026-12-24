@@ -14,7 +14,7 @@ class WahaError(AppError):
 
 
 class PublishError(AppError):
-    """Images could not be selected or posted."""
+    """Files could not be selected or posted."""
 
 
 class SubmitError(AppError):

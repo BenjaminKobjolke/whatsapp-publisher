@@ -42,7 +42,7 @@ class PostStats:
 
 
 @dataclass(frozen=True)
-class SelectedImage:
+class SelectedFile:
     path: Path
     sha256: str
     already_posted: bool

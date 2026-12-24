@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "whatsapp-publisher"
 version = "0.1.0"
-description = "Publish images to WhatsApp status through WAHA and record views and likes"
+description = "Publish images and videos to WhatsApp status through WAHA and record views and likes"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11,<3.13"

@@ -26,12 +26,13 @@ EXIT_INTERRUPTED = 130
 
 def create_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="whatsapp-publisher", description="Publish images to WhatsApp status and record views and likes."
+        prog="whatsapp-publisher",
+        description="Publish images and videos to WhatsApp status and record views and likes.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    publish = commands.add_parser("publish", help="post all images of a folder in filename order")
+    publish = commands.add_parser("publish", help="post all images and videos of a folder in filename order")
     publish.add_argument("folder", type=Path)
-    publish.add_argument("--dry-run", action="store_true", help="list the images without posting them")
+    publish.add_argument("--dry-run", action="store_true", help="list the files without posting them")
     commands.add_parser("sync", help="fetch the views of all live posts once")
     commands.add_parser("listen", help="record likes, and views every few minutes, until Ctrl-C; submit hourly")
     commands.add_parser("submit", help="send the recorded views and likes to the statistics API once")
@@ -41,11 +42,11 @@ def create_argument_parser() -> argparse.ArgumentParser:
 
 def _publish(publisher: Publisher, folder: Path, dry_run: bool) -> int:
     selection = publisher.select(folder)
-    for image in selection:
-        if image.already_posted:
-            print(f"skip  {image.path.name}")
+    for file in selection:
+        if file.already_posted:
+            print(f"skip  {file.path.name}")
         elif dry_run:
-            print(f"post  {image.path.name}")
+            print(f"post  {file.path.name}")
     if not dry_run:
         for post in publisher.publish(selection):
             print(f"posted  {Path(post.file_path).name}", flush=True)
@@ -109,7 +110,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         AppLogger.error(str(error), kind=type(error).__name__)
         return EXIT_FAILED
     except KeyboardInterrupt:
-        AppLogger.warning("Interrupted. An image being sent may still go online, check your phone.")
+        AppLogger.warning("Interrupted. A file being sent may still go online, check your phone.")
         return EXIT_INTERRUPTED
 
 
