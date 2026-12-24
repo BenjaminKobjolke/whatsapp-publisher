@@ -3,7 +3,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from statistics_api_supplier.testing import api_stub
@@ -37,15 +37,24 @@ def test_invalid_arguments_exit_2(argv: list[str]) -> None:
 
 @pytest.mark.parametrize(("source", "listed"), [("images", ["1.mp4", "2.jpg"]), ("images/2.jpg", ["2.jpg"])])
 def test_dry_run_lists_without_posting(
-    source: str, listed: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    source: str, listed: list[str], tmp_path: Path, images: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    images = tmp_path / "images"
-    images.mkdir()
     make_files(images, "2.jpg", "1.mp4")
     with patch("whatsapp_publisher.waha_client.WahaClient.post_media") as post_media:
         assert main(["publish", str(tmp_path / source), "--dry-run"]) == 0
     post_media.assert_not_called()
     assert [line.split()[-1] for line in capsys.readouterr().out.splitlines()] == listed
+
+
+def test_dry_run_marks_videos_to_shrink_without_converting(
+    images: Path, shrink: MagicMock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (images / "1.jpg").write_bytes(b"image")
+    for name in ("2.mp4", "3.mp4"):
+        (images / name).write_bytes(b"too large")
+    assert main(["publish", str(images), "--dry-run"]) == 0
+    shrink.assert_not_called()
+    assert capsys.readouterr().out.splitlines() == ["post  1.jpg", "post  2.mp4  (will be shrunk)", "skip  3.mp4"]
 
 
 def test_stats_output(env: Path, capsys: pytest.CaptureFixture[str]) -> None:

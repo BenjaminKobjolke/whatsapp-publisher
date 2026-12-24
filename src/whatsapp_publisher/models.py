@@ -46,6 +46,7 @@ class SelectedFile:
     path: Path
     sha256: str
     already_posted: bool
+    needs_shrinking: bool
 
 
 @dataclass(frozen=True)

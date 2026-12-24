@@ -46,7 +46,7 @@ def _publish(publisher: Publisher, path: Path, dry_run: bool) -> int:
         if file.already_posted:
             print(f"skip  {file.path.name}")
         elif dry_run:
-            print(f"post  {file.path.name}")
+            print(f"post  {file.path.name}{'  (will be shrunk)' if file.needs_shrinking else ''}")
     if not dry_run:
         for post in publisher.publish(selection):
             print(f"posted  {Path(post.file_path).name}", flush=True)

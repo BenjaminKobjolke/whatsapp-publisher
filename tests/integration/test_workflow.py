@@ -77,11 +77,9 @@ def ws_url() -> Iterator[str]:
 
 
 def test_publish_sync_listen_stats(
-    http_url: str, ws_url: str, tmp_path: Path, set_env: Callable[[str], Path], capsys: pytest.CaptureFixture[str]
+    http_url: str, ws_url: str, images: Path, set_env: Callable[[str], Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     db_path = set_env(http_url)
-    images = tmp_path / "images"
-    images.mkdir()
     make_files(images, "02.jpg", "01.mp4")
 
     assert main(["publish", str(images)]) == 0

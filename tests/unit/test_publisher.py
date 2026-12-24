@@ -1,13 +1,17 @@
+import hashlib
+import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
 from tests.helpers import make_files, make_post
+from whatsapp_publisher.app_logger import AppLogger
 from whatsapp_publisher.constants import STATUS_LIFETIME_SECONDS
 from whatsapp_publisher.errors import PublishError, WahaError
-from whatsapp_publisher.publisher import Publisher
+from whatsapp_publisher.publisher import Publisher, _report_progress
 from whatsapp_publisher.store import StatusStore
 from whatsapp_publisher.waha_client import WahaClient
 
@@ -20,10 +24,10 @@ def client() -> MagicMock:
 
 
 @pytest.fixture
-def images(tmp_path: Path) -> Path:
-    folder = tmp_path / "images"
-    folder.mkdir()
-    return folder
+def info(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    mock = MagicMock(spec=AppLogger.info)
+    monkeypatch.setattr(AppLogger, "info", mock)
+    return mock
 
 
 def _publisher(client: MagicMock, store: StatusStore) -> Publisher:
@@ -50,17 +54,82 @@ def test_unsupported_and_oversized_files_are_all_named(
     client: MagicMock, store: StatusStore, images: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("whatsapp_publisher.publisher.MAX_FILE_BYTES", 5)
+    monkeypatch.setattr("whatsapp_publisher.publisher.is_available", lambda: False)
     (images / "1.jpg").write_bytes(b"12345")
     publisher = _publisher(client, store)
     assert [item.path.name for item in publisher.select(images)] == ["1.jpg"]
 
     (images / "2.mp4").write_bytes(b"123456")
     make_files(images, "3.mov")
-    with pytest.raises(PublishError, match=r"2\.mp4: .*too large.*; 3\.mov: .*not supported") as error:
+    with pytest.raises(PublishError, match=r"2\.mp4: .*too large.*install ffmpeg.*; 3\.mov: .*not supported") as error:
         publisher.select(images)
     assert "1.jpg" not in str(error.value)
     with pytest.raises(PublishError, match="not supported"):
         publisher.select(images / "3.mov")
+
+
+def test_oversized_image_is_rejected_even_with_ffmpeg(
+    client: MagicMock, store: StatusStore, images: Path, shrink: MagicMock
+) -> None:
+    (images / "1.jpg").write_bytes(b"123456")
+    with pytest.raises(PublishError, match="too large") as error:
+        _publisher(client, store).select(images)
+    assert "ffmpeg" not in str(error.value)
+
+
+def test_oversized_video_is_posted_as_a_shrunk_copy(
+    client: MagicMock, store: StatusStore, images: Path, shrink: MagicMock, info: MagicMock
+) -> None:
+    (images / "1.jpg").write_bytes(b"image")
+    (images / "2.MP4").write_bytes(b"original")
+    (images / "3.mp4").write_bytes(b"original")
+    sent: list[tuple[Path, bytes]] = []
+
+    def post_media(path: Path) -> str:
+        sent.append((path, path.read_bytes()))
+        return f"ID-{path.name}"
+
+    client.post_media.side_effect = post_media
+    publisher = _publisher(client, store)
+    selection = publisher.select(images)
+    assert [item.needs_shrinking for item in selection] == [False, True, True]
+    posts = list(publisher.publish(selection))
+
+    assert [(path.name, data) for path, data in sent] == [("1.jpg", b"image"), ("2.MP4", b"tiny")]
+    assert not sent[1][0].exists()
+    assert (images / "2.MP4").read_bytes() == b"original"
+    assert posts[1].file_path == str((images / "2.MP4").resolve())
+    assert posts[1].sha256 == hashlib.sha256(b"original").hexdigest()
+    assert info.mock_calls == [
+        call("Shrinking video", file="2.MP4"),
+        call("Video shrunk", file="2.MP4", size_mb=0.0),
+        call("Sending to WAHA", file="1.jpg"),
+        call("Sending to WAHA", file="2.MP4"),
+    ]
+
+    assert list(publisher.publish(publisher.select(images))) == []
+    shrink.assert_called_once()
+
+
+def test_failed_shrinking_posts_nothing(client: MagicMock, store: StatusStore, images: Path, shrink: MagicMock) -> None:
+    make_files(images, "1.jpg")
+    (images / "2.mp4").write_bytes(b"original 2")
+    (images / "3.mp4").write_bytes(b"original 3")
+    targets: list[Path] = []
+
+    def fail_second(source: Path, target: Path) -> None:
+        if targets:
+            raise PublishError("too long")
+        target.write_bytes(b"tiny")
+        targets.append(target)
+
+    shrink.side_effect = fail_second
+    publisher = _publisher(client, store)
+    with pytest.raises(PublishError, match="too long"):
+        list(publisher.publish(iter(publisher.select(images))))
+    client.post_media.assert_not_called()
+    assert store.stats() == []
+    assert not targets[0].exists()
 
 
 def test_empty_or_missing_folder_is_an_error(client: MagicMock, store: StatusStore, images: Path) -> None:
@@ -114,3 +183,24 @@ def test_failure_stops_without_retry_and_keeps_earlier_posts(
         list(publisher.publish(publisher.select(images)))
     assert client.post_media.call_count == 2
     assert [item.already_posted for item in publisher.select(images)] == [True, False, False]
+
+
+@pytest.mark.parametrize("failure", [None, PublishError("x"), KeyboardInterrupt()])
+def test_progress_is_logged_until_the_operation_ends(
+    failure: BaseException | None, info: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("whatsapp_publisher.publisher.PROGRESS_SECONDS", 0.01)
+    updated_twice = threading.Event()
+    info.side_effect = lambda *_, **__: updated_twice.set() if info.call_count >= 3 else None
+    threads = threading.active_count()
+
+    with pytest.raises(type(failure)) if failure else nullcontext():
+        with _report_progress("Working", file="1.mp4"):
+            assert updated_twice.wait(timeout=5)
+            if failure:
+                raise failure
+    assert threading.active_count() == threads
+    assert info.mock_calls[:2] == [
+        call("Working", file="1.mp4"),
+        call("Working, still running", file="1.mp4", seconds=0),
+    ]
