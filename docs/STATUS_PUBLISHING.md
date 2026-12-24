@@ -24,11 +24,23 @@ time while the status is live. `listen` does so every 5 minutes, `sync` once.
 1. Take the given file, or list the files of the given folder, sorted by filename. In a folder,
    subfolders, names starting with `.`, `Thumbs.db` and `desktop.ini` are ignored.
 2. Stop if any file is not jpg, jpeg, png or mp4, or is larger than 37.5 MB. The error names all of them.
+   Larger mp4 files are accepted if `ffmpeg` and `ffprobe` are on the `PATH`.
 3. Skip files whose SHA-256 hash matches a post from the last 24 hours, or an earlier file in the folder.
 4. Check that the WAHA session is `WORKING`.
-5. Post one file at a time and record it before sending the next.
+5. Shrink the mp4 files that are too large. If one fails, nothing is posted.
+6. Post one file at a time and record it before sending the next.
 
-`--dry-run` stops after step 3 and does not contact WAHA.
+`--dry-run` stops after step 3 and does not contact WAHA. It marks files for step 5 with `(will be shrunk)`.
+
+While a file is being shrunk or sent, a line on stderr shows the elapsed time every 10 seconds. WAHA does not
+report a percentage.
+
+### Shrinking videos
+
+The copy is written to a temporary folder and deleted after the run. The original stays unchanged, and its path
+and hash are recorded, so the next run skips it. The copy is H.264 with AAC sound. Its short side has at most
+720 pixels, and smaller videos are not enlarged. The bitrate limit follows from the duration. Videos longer than
+about 11 minutes would need less than 300 kbit/s for the picture and are rejected.
 
 Publishing stops at the first error, because continuing would break the order. There is no automatic
 retry: after a timeout the file may already be online. Check the phone, then run the same command
@@ -82,10 +94,13 @@ SQLite file at `DB_PATH`. Times are Unix seconds.
 | `WAHA refused the websocket` | `WAHA_API_KEY` in `.env` is wrong |
 | `Use "devlikeapro/waha:chrome" docker image` | WAHA runs on Chromium. Recreate the container from that image |
 | `Nothing was posted. Fix or remove these files` | Convert, shrink or remove the named files, then run `publish` again |
+| `install ffmpeg to have it shrunk` | Install ffmpeg, open a new terminal and check that `ffmpeg` and `ffprobe` start |
+| `too long to shrink` | Cut the video into parts of at most 11 minutes |
 | Views stay at 0 | Run `sync`. Viewers without read receipts are never reported |
 | Likes stay at 0 | `listen` was not running when the like was given |
 
 ## Code
 
-All in `src/whatsapp_publisher/`: `cli.py` (commands), `publisher.py` (posting), `collector.py` (views and
-likes), `submitter.py` (statistics API), `waha_client.py` (HTTP), `store.py` (SQLite), `models.py` (payload validation).
+All in `src/whatsapp_publisher/`: `cli.py` (commands), `publisher.py` (posting), `video_shrinker.py` (ffmpeg),
+`collector.py` (views and likes), `submitter.py` (statistics API), `waha_client.py` (HTTP), `store.py` (SQLite),
+`models.py` (payload validation).

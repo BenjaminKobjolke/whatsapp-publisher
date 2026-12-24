@@ -9,6 +9,7 @@ them to statistics-api, which feeds the statistics dashboard.
 - Windows with [uv](https://docs.astral.sh/uv/)
 - A running WAHA server using the WEBJS engine, with a session that is logged in (status `WORKING`).
   Videos need the Docker image `devlikeapro/waha:chrome`; the default image rejects them.
+- Optional: [ffmpeg](https://ffmpeg.org/) with `ffprobe`, both on the `PATH`, to shrink videos above 37.5 MB.
 - The private `statistics-api-supplier-library`, checked out at `../../Intern/statistics-api-supplier-library`
   relative to this repository. Without access to it, the tool cannot be installed.
 
@@ -34,7 +35,7 @@ start.bat submit
 
 | Command | What it does |
 |---|---|
-| `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them. |
+| `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them and marks videos that will be shrunk. |
 | `listen` | Records likes as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
 | `sync` | Updates the views of all posts from the last 24 hours once. |
 | `stats` | Prints views and likes per post. |
@@ -68,8 +69,10 @@ Details: [docs/STATISTICS_API.md](docs/STATISTICS_API.md).
 
 ## Limits
 
-- A file can have at most 37.5 MB, because WAHA accepts requests up to 50 MB.
-- If the folder contains an unsupported or too large file, `publish` names it and posts nothing.
+- A file can have at most 37.5 MB, because WAHA accepts requests up to 50 MB. Larger videos are shrunk
+  automatically if ffmpeg is installed and they are not longer than about 11 minutes. The original stays unchanged.
+- If the folder contains an unsupported file, or a too large one that cannot be shrunk, `publish` names it
+  and posts nothing.
 - The audience is whatever the status privacy setting on your phone allows.
 - WhatsApp does not report viewers who turned off read receipts.
 - Viewers are stored as WhatsApp IDs, which can be anonymous (`@lid`), not as names.
