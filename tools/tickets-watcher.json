@@ -21,5 +21,13 @@
   },
   "analysis_tests_answered": true,
   "analysis_code_quality_answered": true,
-  "project_id": 12436
+  "project_id": 12436,
+  "analysis_command_states": {
+    "tools\\run_tests.bat": {
+      "test": "failed"
+    },
+    "tools\\run_integration_tests.bat": {
+      "test": "failed"
+    }
+  }
 }
