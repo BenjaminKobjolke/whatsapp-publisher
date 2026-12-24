@@ -26,3 +26,4 @@ code_analysis_results/
 /PLAN.md
 /HANDOFF.md
 tmp/commit_msg.tmp
+.reasonix/
