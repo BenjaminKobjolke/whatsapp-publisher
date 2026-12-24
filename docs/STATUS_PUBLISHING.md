@@ -32,8 +32,21 @@ time while the status is live. `listen` does so every 5 minutes, `sync` once.
 
 `--dry-run` stops after step 3 and does not contact WAHA. It marks files for step 5 with `(will be shrunk)`.
 
-While a file is being shrunk or sent, a line on stderr shows the elapsed time every 10 seconds. WAHA does not
-report a percentage.
+Publishing stops at the first error, because continuing would break the order. There is no automatic
+retry: after a timeout the file may already be online. Check the phone, then run the same command
+again to continue with the files that were not recorded.
+
+### Progress
+
+Each step is logged to stderr, with the elapsed time every 10 seconds while a file is being shrunk or sent.
+WAHA does not report a percentage. Example, without the `time` and `level` fields:
+
+```
+{"message": "Shrinking video", "file": "clip.mp4"}
+{"message": "Video shrunk", "file": "clip.mp4", "size_mb": 10.5}
+{"message": "Sending to WAHA", "file": "clip.mp4"}
+{"message": "Sending to WAHA, still running", "file": "clip.mp4", "seconds": 10}
+```
 
 ### Shrinking videos
 
@@ -41,10 +54,6 @@ The copy is written to a temporary folder and deleted after the run. The origina
 and hash are recorded, so the next run skips it. The copy is H.264 with AAC sound. Its short side has at most
 720 pixels, and smaller videos are not enlarged. The bitrate limit follows from the duration. Videos longer than
 about 11 minutes would need less than 300 kbit/s for the picture and are rejected.
-
-Publishing stops at the first error, because continuing would break the order. There is no automatic
-retry: after a timeout the file may already be online. Check the phone, then run the same command
-again to continue with the files that were not recorded.
 
 ## WAHA endpoints
 
@@ -65,11 +74,10 @@ Used with WAHA 2026.11.1, engine WEBJS.
 - `receipts: null` means the lookup failed. It is reported as an error, not as zero views.
 - The raw message also has a `hasReaction` flag, but it does not say who reacted or with which emoji.
 
-Posting images and their views were confirmed with real posts on 2026-12-22. Likes are covered by tests with a fake
-WAHA server, but had not yet been seen from a real status at that time.
+Posting images, their views and a like were confirmed with real posts from 2026-12-22.
 
-Videos have not been posted to a real status yet (as of 2026-12-23). Confirmed so far: WAHA's conversion
-command produces H.264 from a test video, and WAHA accepts a request with a file at the size limit.
+The first real video was posted on 2026-12-24: a 70.4 MB file, shrunk before sending. It appeared
+as a WhatsApp status, and its views were recorded.
 
 ## Database
 
