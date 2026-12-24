@@ -38,3 +38,15 @@ they are intentionally referenced, not imported.
   `uv run ruff format --check .`, `uv run mypy src tests`.
 - `start.bat publish <path>` (file or folder) posts to a real WhatsApp status. Use `--dry-run` unless the user asks for a real post.
 - WAHA (WEBJS) has no REST route for likes; they arrive only as `message.reaction` websocket events.
+
+## Code Analysis
+
+After any feature, completed plan, or bug fix, run the changed-files analyzer and fix the findings in changed files before considering the work complete:
+
+```powershell
+cmd /c tools\analyze_changed_and_new_files.bat
+```
+
+The changed-files run filters findings to new or modified files, including untracked files. Run the full analyzer with `tools\analyze_code.bat` for a whole-project audit, before a release or merge, after shared-code refactors, or when the working tree is clean. Reports are written as per-rule CSV files under `code_analysis_results/`; a missing CSV means that rule found nothing.
+
+Both analyzer modes treat warnings and errors as failures. Copy `tools\analyze_code_config.example.bat` to the machine-local `tools\analyze_code_config.bat` and update its analyzer path when setting up another machine.
