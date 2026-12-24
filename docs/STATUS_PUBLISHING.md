@@ -7,7 +7,7 @@ overview, see the [README](../README.md).
 
 | Command | Runs | Talks to WAHA through | Writes |
 |---|---|---|---|
-| `publish <folder>` | Until all files are posted | HTTP | `posts` |
+| `publish <path>` | Until all files are posted | HTTP | `posts` |
 | `listen` | Until Ctrl-C | Websocket for likes, HTTP for views | `views`, `reactions` |
 | `sync` | Once | HTTP | `views` |
 | `stats` | Once | Nothing, reads the database only | Nothing |
@@ -21,8 +21,8 @@ time while the status is live. `listen` does so every 5 minutes, `sync` once.
 
 ## Publishing
 
-1. List the files of the folder, sorted by filename. Subfolders, names starting with `.`, `Thumbs.db` and
-   `desktop.ini` are ignored.
+1. Take the given file, or list the files of the given folder, sorted by filename. In a folder,
+   subfolders, names starting with `.`, `Thumbs.db` and `desktop.ini` are ignored.
 2. Stop if any file is not jpg, jpeg, png or mp4, or is larger than 37.5 MB. The error names all of them.
 3. Skip files whose SHA-256 hash matches a post from the last 24 hours, or an earlier file in the folder.
 4. Check that the WAHA session is `WORKING`.

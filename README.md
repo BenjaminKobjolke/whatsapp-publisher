@@ -26,6 +26,7 @@ Python packages: `httpx`, `pydantic`, `websockets`.
 start.bat publish "D:\path\to\media" --dry-run
 start.bat listen
 start.bat publish "D:\path\to\media"
+start.bat publish "D:\path\to\media\video.mp4"
 start.bat sync
 start.bat stats
 start.bat submit
@@ -33,7 +34,7 @@ start.bat submit
 
 | Command | What it does |
 |---|---|
-| `publish <folder>` | Posts all jpg, jpeg, png and mp4 files one after another, in filename order. `--dry-run` only lists them. |
+| `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them. |
 | `listen` | Records likes as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
 | `sync` | Updates the views of all posts from the last 24 hours once. |
 | `stats` | Prints views and likes per post. |

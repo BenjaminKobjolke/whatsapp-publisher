@@ -36,5 +36,5 @@ they are intentionally referenced, not imported.
 - This project's code directory (graphify scan root) is `src/`.
 - Checks: `tools/run_tests.bat`, `tools/run_integration_tests.bat`, `uv run ruff check .`,
   `uv run ruff format --check .`, `uv run mypy src tests`.
-- `start.bat publish <folder>` posts to a real WhatsApp status. Use `--dry-run` unless the user asks for a real post.
+- `start.bat publish <path>` (file or folder) posts to a real WhatsApp status. Use `--dry-run` unless the user asks for a real post.
 - WAHA (WEBJS) has no REST route for likes; they arrive only as `message.reaction` websocket events.
