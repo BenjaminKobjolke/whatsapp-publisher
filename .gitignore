@@ -22,6 +22,7 @@ tickets/
 graphify-out/
 src/graphify-out/
 code_analysis_results/
+tools/analyze_code_config.bat
 /PLAN_*.md
 /PLAN.md
 /HANDOFF.md
