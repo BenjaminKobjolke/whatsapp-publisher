@@ -1,6 +1,6 @@
 # Status Publishing and Tracking
 
-How the tool posts images and videos to WhatsApp status and records views and likes. For setup and the command
+How the tool posts images and videos to WhatsApp status and records views, likes and replies. For setup and the command
 overview, see the [README](../README.md).
 
 ## How the commands work together
@@ -8,13 +8,13 @@ overview, see the [README](../README.md).
 | Command | Runs | Talks to WAHA through | Writes |
 |---|---|---|---|
 | `publish <path>` | Until all files are posted | HTTP | `posts` |
-| `listen` | Until Ctrl-C | Websocket for likes, HTTP for views | `views`, `reactions` |
+| `listen` | Until Ctrl-C | Websocket for likes and replies, HTTP for views | `views`, `reactions`, `replies` |
 | `sync` | Once | HTTP | `views` |
 | `stats` | Once | Nothing, reads the database only | Nothing |
 | `submit` | Once | Nothing, sends the database content to statistics-api | Nothing |
 
-`listen` is separate because WAHA has no request that returns likes. It announces each like once, over
-the websocket, so likes given while `listen` is not running can be lost. Views can be requested at any
+`listen` is separate because WAHA has no request that returns likes. It announces each like and reply once,
+over the websocket, so those sent while `listen` is not running can be lost. Views can be requested at any
 time while the status is live. `listen` does so every 5 minutes, `sync` once.
 
 `submit` and the hourly submit of `listen` are described in [STATISTICS_API.md](STATISTICS_API.md).
@@ -65,7 +65,7 @@ Used with WAHA 2026.11.1, engine WEBJS.
 | Post an image | `POST /api/{session}/status/image` with a base64 `file` |
 | Post a video | `POST /api/{session}/status/video` with a base64 `file` and `convert: true` |
 | Viewers | `GET /api/{session}/chats/status@broadcast/messages/{id}`, field `_data.receipts.read` |
-| Likes | `ws://<host>/ws?session=…&events=message.reaction` |
+| Likes and replies | `ws://<host>/ws?session=…&events=message.reaction&events=message` |
 
 - Videos need the Docker image `devlikeapro/waha:chrome`. `convert` makes WAHA re-encode them to H.264
   before the upload, so the tool waits up to 10 minutes for the answer.
@@ -73,6 +73,10 @@ Used with WAHA 2026.11.1, engine WEBJS.
 - WEBJS rejects the `contacts` field. The phone's status privacy setting decides who sees the status.
 - `receipts: null` means the lookup failed. It is reported as an error, not as zero views.
 - The raw message also has a `hasReaction` flag, but it does not say who reacted or with which emoji.
+- A reply to a status, even a single emoji, is a normal chat message. Its `replyTo.id` is the bare message ID
+  of the post. Confirmed with real replies on 2026-12-24.
+- `message` reports every incoming chat message. Those that do not quote a post of this tool are dropped, and
+  message texts are never logged.
 
 Posting images, their views and a like were confirmed with real posts from 2026-12-22.
 
@@ -88,11 +92,13 @@ SQLite file at `DB_PATH`. Times are Unix seconds.
 | `posts` | `message_id`, `session`, `file_path`, `sha256`, `posted_at` | `message_id` |
 | `views` | `message_id`, `viewer`, `viewed_at` | `message_id`, `viewer` |
 | `reactions` | `message_id`, `sender`, `emoji`, `reacted_at` | `message_id`, `sender` |
+| `replies` | `message_id`, `reply_id`, `sender`, `text`, `replied_at` | `message_id`, `reply_id` |
 
 - `message_id` is only the middle part of WAHA's `true_status@broadcast_<id>_<participant>`. The
   participant can differ between payloads (`@lid` or `@c.us`), so the full ID is not a safe key.
-- Each person counts once per post. A changed reaction replaces the old one, a withdrawn one is deleted.
-- Reactions to statuses that this tool did not post are ignored.
+- Views and likes count each person once per post. Replies count every message.
+- A changed reaction replaces the old one, a withdrawn one is deleted.
+- Reactions and replies to statuses that this tool did not post are ignored.
 
 ## Troubleshooting
 
@@ -105,10 +111,10 @@ SQLite file at `DB_PATH`. Times are Unix seconds.
 | `install ffmpeg to have it shrunk` | Install ffmpeg, open a new terminal and check that `ffmpeg` and `ffprobe` start |
 | `too long to shrink` | Cut the video into parts of at most 11 minutes |
 | Views stay at 0 | Run `sync`. Viewers without read receipts are never reported |
-| Likes stay at 0 | `listen` was not running when the like was given |
+| Likes or replies are missing | `listen` was not running when they were sent |
 
 ## Code
 
 All in `src/whatsapp_publisher/`: `cli.py` (commands), `publisher.py` (posting), `video_shrinker.py` (ffmpeg),
-`collector.py` (views and likes), `submitter.py` (statistics API), `waha_client.py` (HTTP), `store.py` (SQLite),
+`collector.py` (views, likes and replies), `submitter.py` (statistics API), `waha_client.py` (HTTP), `store.py` (SQLite),
 `models.py` (payload validation).

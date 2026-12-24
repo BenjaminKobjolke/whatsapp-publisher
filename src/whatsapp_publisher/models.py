@@ -5,9 +5,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
-from whatsapp_publisher.constants import EVENT_REACTION
+from whatsapp_publisher.constants import EVENT_MESSAGE, EVENT_REACTION
 
 
 @dataclass(frozen=True)
@@ -35,10 +35,20 @@ class Reaction:
 
 
 @dataclass(frozen=True)
+class Reply:
+    reply_id: str
+    message_id: str  # of the post
+    sender: str
+    text: str
+    replied_at: int
+
+
+@dataclass(frozen=True)
 class PostStats:
     post: Post
     views: int
     emojis: tuple[str, ...]
+    replies: tuple[str, ...]  # their texts
 
 
 @dataclass(frozen=True)
@@ -64,6 +74,7 @@ class RunPost:
     posted_at: str
     views: int
     likes: int
+    replies: int | None  # None: unknown
 
 
 @dataclass(frozen=True)
@@ -71,6 +82,7 @@ class RunDay:
     date: str
     views: int
     likes: int
+    replies: int | None  # None: unknown
 
 
 @dataclass(frozen=True)
@@ -153,15 +165,36 @@ class _ReactionPayload(BaseModel):
     reaction: _ReactionContent
 
 
-class _Event(BaseModel):
+class _PrivateModel(BaseModel):
+    # Validation errors are logged and must not show the text of private chats.
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+
+class _QuotedMessage(_PrivateModel):
+    id: MessageId | None = None
+
+
+class _MessagePayload(_PrivateModel):
+    id: MessageId
+    sender: ContactId = Field(alias="from")
+    timestamp: float
+    body: str | None = None  # missing for some media
+    quoted: _QuotedMessage | None = Field(default=None, alias="replyTo")
+
+
+class _Event(_PrivateModel):
     event: str
     payload: Any = None
 
 
-def parse_reaction(message: str | bytes) -> Reaction | None:
-    """Parse a websocket message; None when it is a different kind of event."""
+def parse_event(message: str | bytes) -> Reaction | Reply | None:
+    """Parse a websocket message; None when it is neither a reaction nor a reply."""
     event = _Event.model_validate_json(message)
-    if event.event != EVENT_REACTION:
-        return None
-    payload = _ReactionPayload.model_validate(event.payload)
-    return Reaction(payload.reaction.message_id, payload.participant, payload.reaction.text, int(payload.timestamp))
+    if event.event == EVENT_REACTION:
+        payload = _ReactionPayload.model_validate(event.payload)
+        return Reaction(payload.reaction.message_id, payload.participant, payload.reaction.text, int(payload.timestamp))
+    if event.event == EVENT_MESSAGE:
+        chat = _MessagePayload.model_validate(event.payload)
+        if chat.quoted and chat.quoted.id:
+            return Reply(chat.id, chat.quoted.id, chat.sender, chat.body or "", int(chat.timestamp))
+    return None

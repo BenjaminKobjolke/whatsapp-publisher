@@ -6,8 +6,9 @@ from websockets.exceptions import ConnectionClosedError
 from websockets.frames import Close
 from websockets.sync.client import ClientConnection
 
-from tests.helpers import SETTINGS, make_post, reaction_event
+from tests.helpers import SETTINGS, make_post, reaction_event, reply_event
 from whatsapp_publisher import collector as collector_module
+from whatsapp_publisher.app_logger import AppLogger
 from whatsapp_publisher.collector import Collector
 from whatsapp_publisher.errors import SubmitError, WahaError
 from whatsapp_publisher.models import SyncResult, View, WhatsappRun
@@ -56,6 +57,19 @@ def test_listen_stores_reactions_and_survives_bad_messages(client: MagicMock, st
     _listen(Collector(client, store, SETTINGS), connection)
     assert store.stats()[0].emojis == ("💚",)
     connection.__exit__.assert_called_once()
+
+
+def test_listen_stores_only_replies_to_own_posts_and_logs_no_text(
+    client: MagicMock, store: StatusStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    AppLogger.configure("DEBUG")
+    malformed = '{"event": "message", "payload": {"body": "private"}}'
+    other_chat = reply_event("ELSEWHERE", "private")
+    connection = _connection(malformed, other_chat, reply_event(text="private reply"), KeyboardInterrupt())
+    _listen(Collector(client, store, SETTINGS), connection)
+    assert store.stats()[0].replies == ("private reply",)
+    log = capsys.readouterr().err
+    assert log.count("Reply stored") == 1 and "private" not in log
 
 
 def test_listen_reconnects(client: MagicMock, store: StatusStore) -> None:

@@ -1,7 +1,7 @@
 # WhatsApp Publisher
 
 Command line tool that posts images and videos to your WhatsApp status through a local
-[WAHA](https://waha.devlike.pro/) server and records views and likes in a SQLite file. It can also submit
+[WAHA](https://waha.devlike.pro/) server and records views, likes and replies in a SQLite file. It can also submit
 them to statistics-api, which feeds the statistics dashboard.
 
 ## Requirements
@@ -36,13 +36,13 @@ start.bat submit
 | Command | What it does |
 |---|---|
 | `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them and marks videos that will be shrunk. |
-| `listen` | Records likes as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
+| `listen` | Records likes and replies as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
 | `sync` | Updates the views of all posts from the last 24 hours once. |
-| `stats` | Prints views and likes per post. |
-| `submit` | Sends the recorded views and likes of the last 30 days to statistics-api once. |
+| `stats` | Prints views, likes and replies per post. Emoji-only replies are shown, others are only counted. |
+| `submit` | Sends the recorded views, likes and replies of the last 30 days to statistics-api once. |
 
-**Start `listen` before you publish and keep it running.** WAHA reports likes only as live events, so
-likes given while `listen` is not running can be lost. Views can be fetched at any time during the 24 hours.
+**Start `listen` before you publish and keep it running.** WAHA reports likes and replies only as live
+events, so those sent while `listen` is not running can be lost. Views can be fetched at any time during the 24 hours.
 
 If posting fails, `publish` stops. Check on your phone whether the last file went online, then run the
 same command again: files recorded in the last 24 hours are skipped.
@@ -62,8 +62,8 @@ Details: [docs/STATUS_PUBLISHING.md](docs/STATUS_PUBLISHING.md).
 
 Leave both empty to switch submitting off. Use one supplier per WhatsApp session.
 
-Sent per post: message ID, file name, **complete file path**, posting time, views and likes. Everyone who may
-see the supplier in the dashboard can read the path. Viewer IDs and phone numbers are never sent.
+Sent per post: message ID, file name, **complete file path**, posting time, views, likes and number of replies. Everyone who may
+see the supplier in the dashboard can read the path. Viewer IDs, phone numbers and reply texts are never sent.
 
 Details: [docs/STATISTICS_API.md](docs/STATISTICS_API.md).
 
@@ -75,6 +75,8 @@ Details: [docs/STATISTICS_API.md](docs/STATISTICS_API.md).
   and posts nothing.
 - The audience is whatever the status privacy setting on your phone allows.
 - WhatsApp does not report viewers who turned off read receipts.
+- WhatsApp sends replies as normal chat messages, so `listen` receives every incoming message. It stores only
+  replies to posts of this tool, with text and sender, in the local SQLite file. It never logs message texts.
 - Viewers are stored as WhatsApp IDs, which can be anonymous (`@lid`), not as names.
 
 Exit codes: 0 success, 1 failure, 2 invalid arguments, 130 interrupted.

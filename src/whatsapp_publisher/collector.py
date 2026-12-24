@@ -1,4 +1,4 @@
-"""Collect views (polled) and reactions (websocket events) and submit them hourly."""
+"""Collect views (polled), reactions and replies (websocket events) and submit them hourly."""
 
 import math
 import time
@@ -11,6 +11,7 @@ from websockets.sync.client import ClientConnection, connect
 from whatsapp_publisher.app_logger import AppLogger
 from whatsapp_publisher.constants import (
     API_KEY_HEADER,
+    EVENT_MESSAGE,
     EVENT_REACTION,
     RECONNECT_DELAY_SECONDS,
     SUBMIT_SECONDS,
@@ -19,7 +20,7 @@ from whatsapp_publisher.constants import (
     WS_POLICY_VIOLATION,
 )
 from whatsapp_publisher.errors import SubmitError, WahaError
-from whatsapp_publisher.models import SyncResult, parse_reaction
+from whatsapp_publisher.models import Reaction, Reply, SyncResult, parse_event
 from whatsapp_publisher.settings import Settings
 from whatsapp_publisher.store import StatusStore
 from whatsapp_publisher.submitter import Submitter
@@ -53,22 +54,27 @@ class Collector:
         return SyncResult(synced, failed, total)
 
     def listen(self) -> None:
-        """Store reactions, poll views and submit until interrupted."""
+        """Store reactions and replies, poll views and submit until interrupted."""
         if self._submitter is None:
             AppLogger.info("Statistics API is not configured, nothing will be submitted")
         query = urlencode(
-            {API_KEY_HEADER: self._settings.api_key, "session": self._settings.session, "events": EVENT_REACTION}
+            {
+                API_KEY_HEADER: self._settings.api_key,
+                "session": self._settings.session,
+                "events": [EVENT_REACTION, EVENT_MESSAGE],
+            },
+            doseq=True,
         )
         url = f"{self._settings.ws_url}{WEBSOCKET_PATH}?{query}"
         while True:
             try:
                 with connect(url) as connection:
-                    AppLogger.info("Listening for likes", session=self._settings.session)
+                    AppLogger.info("Listening for likes and replies", session=self._settings.session)
                     self._receive(connection)
             except (OSError, WebSocketException) as error:
                 if isinstance(error, ConnectionClosed) and error.rcvd and error.rcvd.code == WS_POLICY_VIOLATION:
                     raise WahaError(f"WAHA refused the websocket: {error}") from error
-                # Likes given during the gap are lost: WAHA does not replay events.
+                # Likes and replies of the gap are lost: WAHA does not replay events.
                 AppLogger.warning("Connection lost, reconnecting", error=error)
                 time.sleep(RECONNECT_DELAY_SECONDS)
 
@@ -103,9 +109,11 @@ class Collector:
 
     def _handle(self, message: str | bytes) -> None:
         try:
-            reaction = parse_reaction(message)
+            event = parse_event(message)
         except ValidationError as error:
             AppLogger.warning("Unreadable event skipped", error=error)
             return
-        if reaction and self._store.save_reaction(reaction):
-            AppLogger.info("Reaction stored", message_id=reaction.message_id, emoji=reaction.emoji)
+        if isinstance(event, Reaction) and self._store.save_reaction(event):
+            AppLogger.info("Reaction stored", message_id=event.message_id, emoji=event.emoji)
+        elif isinstance(event, Reply) and self._store.save_reply(event):
+            AppLogger.info("Reply stored", message_id=event.message_id)

@@ -8,7 +8,7 @@ from statistics_api_supplier.testing import api_stub
 
 from tests.helpers import make_post
 from whatsapp_publisher.errors import SubmitError
-from whatsapp_publisher.models import Reaction, RunDay, View, WhatsappRun
+from whatsapp_publisher.models import Reaction, Reply, RunDay, View, WhatsappRun
 from whatsapp_publisher.store import StatusStore
 from whatsapp_publisher.submitter import Submitter, build_run
 
@@ -24,30 +24,39 @@ def test_run_carries_the_posts_without_any_viewer(store: StatusStore) -> None:
     store.add_post(make_post(posted_at=at("2026-12-22T19:30:00")))
     store.save_views([View("AAA", "49123@c.us", at("2026-12-22T19:31:00"))])
     store.save_reaction(Reaction("AAA", "49123@c.us", "💚", at("2026-12-22T19:32:00")))
+    store.save_reply(Reply("R1", "AAA", "49123@c.us", "private", at("2026-12-22T19:33:00")))
     run = build_run(store, "test", FETCHED_AT)
     (post,) = run.posts
     assert (post.message_id, post.file_name, post.file_path) == ("AAA", "01.jpg", "01.jpg")
-    assert (post.posted_at, post.views, post.likes) == ("2026-12-22T19:30:00+00:00", 1, 1)
-    assert run.daily == [RunDay("2026-12-22", 1, 1)]
-    assert "49123" not in run.to_json()
+    assert (post.posted_at, post.views, post.likes, post.replies) == ("2026-12-22T19:30:00+00:00", 1, 1, 1)
+    assert run.daily == [RunDay("2026-12-22", 1, 1, 1)]
+    assert "49123" not in run.to_json() and "private" not in run.to_json()
 
 
 def test_days_are_zero_filled_from_the_first_post(store: StatusStore) -> None:
     store.add_post(make_post(posted_at=at("2026-12-20T23:59:59")))
     store.save_views([View("AAA", "1", at("2026-12-21T00:00:00"))])
     assert build_run(store, "test", FETCHED_AT).daily == [
-        RunDay("2026-12-20", 0, 0),
-        RunDay("2026-12-21", 1, 0),
-        RunDay("2026-12-22", 0, 0),
+        RunDay("2026-12-20", 0, 0, None),
+        RunDay("2026-12-21", 1, 0, None),
+        RunDay("2026-12-22", 0, 0, None),
     ]
 
 
 def test_withdrawn_like_lowers_its_day_to_zero(store: StatusStore) -> None:
     store.add_post(make_post(posted_at=at("2026-12-22T10:00:00")))
     store.save_reaction(Reaction("AAA", "1", "💚", at("2026-12-22T11:00:00")))
-    assert build_run(store, "test", FETCHED_AT).daily == [RunDay("2026-12-22", 0, 1)]
+    assert build_run(store, "test", FETCHED_AT).daily == [RunDay("2026-12-22", 0, 1, None)]
     store.save_reaction(Reaction("AAA", "1", "", at("2026-12-22T12:00:00")))
-    assert build_run(store, "test", FETCHED_AT).daily == [RunDay("2026-12-22", 0, 0)]
+    assert build_run(store, "test", FETCHED_AT).daily == [RunDay("2026-12-22", 0, 0, None)]
+
+
+def test_missing_replies_are_unknown_before_they_were_recorded_and_zero_after(store: StatusStore) -> None:
+    store.add_post(make_post("BEFORE", posted_at=at("2026-12-24T23:59:59")))
+    store.add_post(make_post("AFTER", posted_at=at("2026-12-25T00:00:00")))
+    run = build_run(store, "test", "2026-12-25T10:00:00+00:00")
+    assert [post.replies for post in run.posts] == [None, 0]
+    assert [day.replies for day in run.daily] == [None, 0]
 
 
 def test_window_is_the_last_30_utc_days(store: StatusStore) -> None:
@@ -58,7 +67,7 @@ def test_window_is_the_last_30_utc_days(store: StatusStore) -> None:
     assert [post.message_id for post in run.posts] == ["FIRST"]
     assert len(run.daily) == 30
     # The view counts although its post is older than the window.
-    assert run.daily[0] == RunDay("2026-11-23", 1, 0)
+    assert run.daily[0] == RunDay("2026-11-23", 1, 0, None)
 
 
 def test_other_sessions_are_left_out(store: StatusStore) -> None:

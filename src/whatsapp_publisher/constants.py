@@ -8,6 +8,7 @@ WEBSOCKET_PATH = "/ws"
 API_KEY_HEADER = "x-api-key"
 SESSION_WORKING = "WORKING"
 EVENT_REACTION = "message.reaction"
+EVENT_MESSAGE = "message"  # incoming only, unlike message.any
 # WAHA accepts the socket first and then closes it with this code when the API key is wrong.
 WS_POLICY_VIOLATION = 1008
 
@@ -39,3 +40,5 @@ ENV_STATISTICS_API_URL = "WAP_STATISTICS_API_URL"
 ENV_STATISTICS_API_KEY = "WAP_STATISTICS_API_KEY"
 # UTC days sent per run, today included.
 SUBMIT_DAYS = 30
+# First full UTC day on which replies were recorded. Without a recorded reply, earlier counts are unknown, not zero.
+REPLIES_RECORDED_SINCE = "2026-12-25"

@@ -5,6 +5,7 @@ import io
 import os
 import sqlite3
 import sys
+import unicodedata
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -23,20 +24,23 @@ EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_INTERRUPTED = 130
 
+# Unicode categories an emoji-only text consists of: symbols, skin tones, joiners, variants and spaces.
+_EMOJI_CATEGORIES = {"So", "Sk", "Cf", "Mn", "Zs"}
+
 
 def create_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="whatsapp-publisher",
-        description="Publish images and videos to WhatsApp status and record views and likes.",
+        description="Publish images and videos to WhatsApp status and record views, likes and replies.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     publish = commands.add_parser("publish", help="post one image or video, or all of a folder in filename order")
     publish.add_argument("path", type=Path, help="file or folder")
     publish.add_argument("--dry-run", action="store_true", help="list the files without posting them")
     commands.add_parser("sync", help="fetch the views of all live posts once")
-    commands.add_parser("listen", help="record likes, and views every few minutes, until Ctrl-C; submit hourly")
-    commands.add_parser("submit", help="send the recorded views and likes to the statistics API once")
-    commands.add_parser("stats", help="print views and likes per post")
+    commands.add_parser("listen", help="record likes, replies and views until Ctrl-C; submit hourly")
+    commands.add_parser("submit", help="send the recorded views, likes and replies to the statistics API once")
+    commands.add_parser("stats", help="print views, likes and replies per post")
     return parser
 
 
@@ -59,11 +63,19 @@ def _sync(collector: Collector) -> int:
     return EXIT_FAILED if result.failed else EXIT_OK
 
 
+def _is_emoji_only(text: str) -> bool:
+    categories = {unicodedata.category(char) for char in text}
+    return "So" in categories and categories <= _EMOJI_CATEGORIES
+
+
 def _stats(store: StatusStore) -> int:
     for entry in store.stats():
         posted_at = datetime.fromtimestamp(entry.post.posted_at).strftime("%Y-%m-%d %H:%M")
         name = Path(entry.post.file_path).name
-        print(f"{posted_at}  {name}  {entry.views} views  {len(entry.emojis)} likes  {''.join(entry.emojis)}".rstrip())
+        likes = f"{len(entry.emojis)} likes  {''.join(entry.emojis)}".rstrip()
+        # Replies with words are private messages and only counted.
+        replies = f"{len(entry.replies)} replies  {''.join(filter(_is_emoji_only, entry.replies))}".rstrip()
+        print(f"{posted_at}  {name}  {entry.views} views  {likes}  {replies}")
     return EXIT_OK
 
 

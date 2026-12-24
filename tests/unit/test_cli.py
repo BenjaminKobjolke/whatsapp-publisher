@@ -12,7 +12,7 @@ from tests.helpers import make_files, make_post
 from whatsapp_publisher.cli import main
 from whatsapp_publisher.collector import Collector
 from whatsapp_publisher.errors import WahaError
-from whatsapp_publisher.models import SyncResult
+from whatsapp_publisher.models import Reply, SyncResult
 from whatsapp_publisher.store import StatusStore
 
 
@@ -60,8 +60,10 @@ def test_dry_run_marks_videos_to_shrink_without_converting(
 def test_stats_output(env: Path, capsys: pytest.CaptureFixture[str]) -> None:
     with StatusStore(env) as store:
         store.add_post(make_post())
+        for number, text in enumerate(("😂", "❤️ 👍🏽", "😆 was genau", "?!", "")):
+            store.save_reply(Reply(f"R{number}", "AAA", "1", text, 1))
     assert main(["stats"]) == 0
-    assert "01.jpg" in capsys.readouterr().out
+    assert capsys.readouterr().out.endswith("  01.jpg  0 views  0 likes  5 replies  😂❤️ 👍🏽\n")
 
 
 def test_missing_config_exits_1(monkeypatch: pytest.MonkeyPatch) -> None:

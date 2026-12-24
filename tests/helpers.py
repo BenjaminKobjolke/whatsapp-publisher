@@ -33,3 +33,19 @@ def reaction_event(message_id: str = "AAA", text: str = "💚", sender: str = "1
             },
         }
     )
+
+
+def reply_event(message_id: str = "AAA", text: str = "😂", reply_id: str = "R1", sender: str = "1@lid") -> str:
+    return json.dumps(
+        {
+            "event": "message",
+            "session": "test",
+            "payload": {
+                "id": f"false_{sender}_{reply_id}",
+                "from": sender,
+                "timestamp": NOW,
+                "body": text,
+                "replyTo": {"id": message_id, "body": "thumbnail"},  # the bare ID, unlike in a reaction
+            },
+        }
+    )

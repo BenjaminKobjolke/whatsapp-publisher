@@ -1,8 +1,10 @@
+import json
+
 import pytest
 from pydantic import ValidationError
 
-from tests.helpers import NOW, reaction_event
-from whatsapp_publisher.models import MessageResponse, Reaction, SentMessage, View, parse_message_id, parse_reaction
+from tests.helpers import NOW, reaction_event, reply_event
+from whatsapp_publisher.models import MessageResponse, Reaction, Reply, SentMessage, View, parse_event, parse_message_id
 
 
 @pytest.mark.parametrize(
@@ -43,13 +45,30 @@ def test_failed_receipt_lookup_is_not_zero_views() -> None:
 
 
 def test_parse_reaction() -> None:
-    assert parse_reaction(reaction_event()) == Reaction("AAA", "1@c.us", "💚", NOW)
+    assert parse_event(reaction_event()) == Reaction("AAA", "1@c.us", "💚", NOW)
 
 
-def test_parse_reaction_ignores_other_events() -> None:
-    assert parse_reaction('{"event": "session.status", "payload": {}}') is None
+def test_parse_reply() -> None:
+    assert parse_event(reply_event()) == Reply("R1", "AAA", "1@lid", "😂", NOW)
+
+
+@pytest.mark.parametrize("quote", [{}, {"replyTo": None}, {"replyTo": {"body": "x"}}, {"replyTo": {"id": None}}])
+def test_parse_event_ignores_messages_that_quote_nothing(quote: dict[str, object]) -> None:
+    payload = {"id": "false_1@lid_R1", "from": "1@lid", "timestamp": NOW, "body": "hello", **quote}
+    assert parse_event(json.dumps({"event": "message", "payload": payload})) is None
+
+
+@pytest.mark.parametrize("message", ['{"event": "message", "payload": {"body": "private"}}', '{"body": "private'])
+def test_parse_errors_do_not_show_the_text(message: str) -> None:
+    with pytest.raises(ValidationError) as error:
+        parse_event(message)
+    assert "private" not in str(error.value)
+
+
+def test_parse_event_ignores_other_events() -> None:
+    assert parse_event('{"event": "session.status", "payload": {}}') is None
 
 
 def test_parse_reaction_rejects_malformed_payload() -> None:
     with pytest.raises(ValidationError):
-        parse_reaction('{"event": "message.reaction", "payload": {}}')
+        parse_event('{"event": "message.reaction", "payload": {}}')

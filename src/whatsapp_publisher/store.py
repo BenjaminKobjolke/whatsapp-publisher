@@ -1,12 +1,13 @@
-"""SQLite storage of posts, views and reactions."""
+"""SQLite storage of posts, views, reactions and replies."""
 
+import json
 import sqlite3
 from collections.abc import Iterable
 from pathlib import Path
 from types import TracebackType
 
 from whatsapp_publisher.constants import STATUS_LIFETIME_SECONDS
-from whatsapp_publisher.models import Post, PostStats, Reaction, RunDay, View
+from whatsapp_publisher.models import Post, PostStats, Reaction, Reply, RunDay, View
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS posts (
@@ -28,6 +29,14 @@ CREATE TABLE IF NOT EXISTS reactions (
     emoji TEXT NOT NULL,
     reacted_at INTEGER NOT NULL,
     PRIMARY KEY (message_id, sender)
+);
+CREATE TABLE IF NOT EXISTS replies (
+    message_id TEXT NOT NULL REFERENCES posts(message_id),
+    reply_id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    text TEXT NOT NULL,
+    replied_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, reply_id)
 );
 """
 _POST_COLUMNS = "message_id, session, file_path, sha256, posted_at"
@@ -74,10 +83,12 @@ class StatusStore:
                 [(view.message_id, view.viewer, view.viewed_at) for view in views],
             )
 
+    def _has_post(self, message_id: str) -> bool:
+        return self._db.execute("SELECT 1 FROM posts WHERE message_id = ?", (message_id,)).fetchone() is not None
+
     def save_reaction(self, reaction: Reaction) -> bool:
         """Store, change or remove a reaction; False when the post is not ours."""
-        known = self._db.execute("SELECT 1 FROM posts WHERE message_id = ?", (reaction.message_id,)).fetchone()
-        if known is None:
+        if not self._has_post(reaction.message_id):
             return False
         with self._db:
             if reaction.emoji:
@@ -93,23 +104,40 @@ class StatusStore:
                 )
         return True
 
+    def save_reply(self, reply: Reply) -> bool:
+        """Store a reply; False when the post is not ours or the reply is already stored."""
+        if not self._has_post(reply.message_id):
+            return False
+        with self._db:
+            cursor = self._db.execute(
+                "INSERT INTO replies (message_id, reply_id, sender, text, replied_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT DO NOTHING",
+                (reply.message_id, reply.reply_id, reply.sender, reply.text, reply.replied_at),
+            )
+        return cursor.rowcount > 0
+
     def stats(self, session: str | None = None) -> list[PostStats]:
-        """Return the posts of one or all sessions, oldest first, with their views and reactions."""
+        """Return the posts of one or all sessions, oldest first, with their views, reactions and replies."""
         rows = self._db.execute(
             f"SELECT {_POST_COLUMNS}, "
             "(SELECT COUNT(*) FROM views v WHERE v.message_id = p.message_id), "
-            "(SELECT GROUP_CONCAT(emoji, ' ') FROM reactions r WHERE r.message_id = p.message_id) "
+            "(SELECT json_group_array(emoji) FROM reactions r WHERE r.message_id = p.message_id), "
+            "(SELECT json_group_array(text) FROM replies a WHERE a.message_id = p.message_id) "
             "FROM posts p WHERE ?1 IS NULL OR session = ?1 ORDER BY posted_at, rowid",
             (session,),
         )
-        return [PostStats(Post(*post), views, tuple((emojis or "").split())) for *post, views, emojis in rows]
+        return [
+            PostStats(Post(*post), views, tuple(json.loads(emojis)), tuple(json.loads(replies)))
+            for *post, views, emojis, replies in rows
+        ]
 
     def daily_counts(self, session: str, since: int) -> list[RunDay]:
-        """Count views and likes per UTC day on which they were given; days without any are missing."""
+        """Count views, likes and replies per UTC day on which they were given; days without any are missing."""
         rows = self._db.execute(
-            "SELECT date(at, 'unixepoch') AS day, SUM(is_view), SUM(NOT is_view) FROM ("
-            "SELECT message_id, viewed_at AS at, 1 AS is_view FROM views "
-            "UNION ALL SELECT message_id, reacted_at, 0 FROM reactions"
+            "SELECT date(at, 'unixepoch') AS day, SUM(kind = 'view'), SUM(kind = 'like'), SUM(kind = 'reply') FROM ("
+            "SELECT message_id, viewed_at AS at, 'view' AS kind FROM views "
+            "UNION ALL SELECT message_id, reacted_at, 'like' FROM reactions "
+            "UNION ALL SELECT message_id, replied_at, 'reply' FROM replies"
             ") JOIN posts USING (message_id) WHERE session = ? AND at >= ? GROUP BY day ORDER BY day",
             (session, since),
         )

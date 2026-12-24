@@ -8,11 +8,12 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from websockets.sync.server import Server, ServerConnection, serve
 
-from tests.helpers import make_files, reaction_event
+from tests.helpers import make_files, reaction_event, reply_event
 from whatsapp_publisher import collector as collector_module
 from whatsapp_publisher.cli import main
 from whatsapp_publisher.settings import Settings
@@ -66,9 +67,11 @@ def http_url() -> Iterator[str]:
 def ws_url() -> Iterator[str]:
     def handler(connection: ServerConnection) -> None:
         assert connection.request is not None
-        assert "session=test" in connection.request.path
-        assert "events=message.reaction" in connection.request.path
+        query = parse_qs(urlsplit(connection.request.path).query)
+        assert query["session"] == ["test"]
+        assert query["events"] == ["message.reaction", "message"]
         connection.send(reaction_event("ID1"))
+        connection.send(reply_event("ID1"))
         for _ in connection:  # stay open until the client leaves
             pass
 
@@ -87,25 +90,26 @@ def test_publish_sync_listen_stats(
     assert FakeWaha.posted == ["01.mp4", "02.jpg"]
     assert main(["sync"]) == 0
 
-    # Ctrl-C cannot be sent to one thread, so the next poll after the like arrived raises it instead.
+    # Ctrl-C cannot be sent to one thread, so the next poll after both arrived raises it instead.
     original = collector_module.Collector._poll_views
     deadline = time.monotonic() + 10
 
-    def poll_until_liked(self: collector_module.Collector) -> None:
+    def poll_until_recorded(self: collector_module.Collector) -> None:
         original(self)
         with StatusStore(db_path) as store:
-            if store.stats()[0].emojis or time.monotonic() > deadline:
+            post = store.stats()[0]
+            if (post.emojis and post.replies) or time.monotonic() > deadline:
                 raise KeyboardInterrupt
 
     with (
         patch.object(Settings, "ws_url", ws_url),
         patch.object(collector_module, "VIEW_POLL_SECONDS", 0.1),
-        patch.object(collector_module.Collector, "_poll_views", poll_until_liked),
+        patch.object(collector_module.Collector, "_poll_views", poll_until_recorded),
     ):
         assert main(["listen"]) == 0
 
     capsys.readouterr()
     assert main(["stats"]) == 0
     first, second = capsys.readouterr().out.splitlines()
-    assert "01.mp4" in first and "1 views" in first and "1 likes" in first and "💚" in first
-    assert "02.jpg" in second and "1 views" in second and "0 likes" in second
+    assert "01.mp4" in first and "1 views" in first and "1 likes  💚  1 replies  😂" in first
+    assert "02.jpg" in second and "1 views" in second and "0 likes  0 replies" in second

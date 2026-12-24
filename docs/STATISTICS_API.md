@@ -1,7 +1,7 @@
 # Statistics API Submission
 
-How views and likes get from this tool into the statistics dashboard. For setup, see the
-[README](../README.md#statistics-api-optional). For how views and likes are recorded, see
+How views, likes and replies get from this tool into the statistics dashboard. For setup, see the
+[README](../README.md#statistics-api-optional). For how they are recorded, see
 [STATUS_PUBLISHING.md](STATUS_PUBLISHING.md).
 
 ## Data flow
@@ -34,16 +34,18 @@ The API accepts 60 submissions per hour per network address, shared with all oth
 | Field | Content |
 |---|---|
 | `fetched_at` | Time of the run, UTC |
-| `posts` | `message_id`, `file_name`, `file_path`, `posted_at`, `views`, `likes` |
-| `daily` | `date`, `views`, `likes` |
+| `posts` | `message_id`, `file_name`, `file_path`, `posted_at`, `views`, `likes`, `replies` |
+| `daily` | `date`, `views`, `likes`, `replies` |
 
 - A run covers the last 30 UTC days, today included, and only the session in `WAHA_SESSION`.
-- Posts are chosen by posting time. `daily` counts a view or like on the UTC day it was given.
-- Days without views or likes are sent as zeros, from the first post on. This lets a withdrawn like lower a
+- Posts are chosen by posting time. `daily` counts a view, like or reply on the UTC day it was given.
+- Days without views, likes or replies are sent as zeros, from the first post on. This lets a withdrawn like lower a
   day that was already sent.
 - `likes` counts people, whatever the emoji.
+- `replies` counts messages, so one person can count several times. Replies are recorded since 2026-12-24. For
+  posts and days before 2026-12-25 without a recorded reply, null (unknown) is sent instead of 0.
 - `file_path` is the complete path. Everyone who may see the supplier in the dashboard can read it.
-- Viewer IDs, sender IDs and phone numbers are never sent.
+- Viewer IDs, sender IDs, phone numbers and reply texts are never sent.
 
 ## Troubleshooting
 
