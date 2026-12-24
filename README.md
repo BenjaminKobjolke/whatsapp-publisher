@@ -1,13 +1,14 @@
 # WhatsApp Publisher
 
-Command line tool that posts images to your WhatsApp status through a local
+Command line tool that posts images and videos to your WhatsApp status through a local
 [WAHA](https://waha.devlike.pro/) server and records views and likes in a SQLite file. It can also submit
 them to statistics-api, which feeds the statistics dashboard.
 
 ## Requirements
 
 - Windows with [uv](https://docs.astral.sh/uv/)
-- A running WAHA server using the WEBJS engine, with a session that is logged in (status `WORKING`)
+- A running WAHA server using the WEBJS engine, with a session that is logged in (status `WORKING`).
+  Videos need the Docker image `devlikeapro/waha:chrome`; the default image rejects them.
 - The private `statistics-api-supplier-library`, checked out at `../../Intern/statistics-api-supplier-library`
   relative to this repository. Without access to it, the tool cannot be installed.
 
@@ -22,9 +23,9 @@ Python packages: `httpx`, `pydantic`, `websockets`.
 ## Usage
 
 ```bat
-start.bat publish "D:\path\to\images" --dry-run
+start.bat publish "D:\path\to\media" --dry-run
 start.bat listen
-start.bat publish "D:\path\to\images"
+start.bat publish "D:\path\to\media"
 start.bat sync
 start.bat stats
 start.bat submit
@@ -32,7 +33,7 @@ start.bat submit
 
 | Command | What it does |
 |---|---|
-| `publish <folder>` | Posts all jpg, jpeg and png files one after another, in filename order. `--dry-run` only lists them. |
+| `publish <folder>` | Posts all jpg, jpeg, png and mp4 files one after another, in filename order. `--dry-run` only lists them. |
 | `listen` | Records likes as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
 | `sync` | Updates the views of all posts from the last 24 hours once. |
 | `stats` | Prints views and likes per post. |
@@ -41,7 +42,7 @@ start.bat submit
 **Start `listen` before you publish and keep it running.** WAHA reports likes only as live events, so
 likes given while `listen` is not running can be lost. Views can be fetched at any time during the 24 hours.
 
-If posting fails, `publish` stops. Check on your phone whether the last image went online, then run the
+If posting fails, `publish` stops. Check on your phone whether the last file went online, then run the
 same command again: files recorded in the last 24 hours are skipped.
 
 Details: [docs/STATUS_PUBLISHING.md](docs/STATUS_PUBLISHING.md).
@@ -66,6 +67,8 @@ Details: [docs/STATISTICS_API.md](docs/STATISTICS_API.md).
 
 ## Limits
 
+- A file can have at most 37.5 MB, because WAHA accepts requests up to 50 MB.
+- If the folder contains an unsupported or too large file, `publish` names it and posts nothing.
 - The audience is whatever the status privacy setting on your phone allows.
 - WhatsApp does not report viewers who turned off read receipts.
 - Viewers are stored as WhatsApp IDs, which can be anonymous (`@lid`), not as names.

@@ -1,13 +1,13 @@
 # Status Publishing and Tracking
 
-How the tool posts images to WhatsApp status and records views and likes. For setup and the command
+How the tool posts images and videos to WhatsApp status and records views and likes. For setup and the command
 overview, see the [README](../README.md).
 
 ## How the commands work together
 
 | Command | Runs | Talks to WAHA through | Writes |
 |---|---|---|---|
-| `publish <folder>` | Until all images are posted | HTTP | `posts` |
+| `publish <folder>` | Until all files are posted | HTTP | `posts` |
 | `listen` | Until Ctrl-C | Websocket for likes, HTTP for views | `views`, `reactions` |
 | `sync` | Once | HTTP | `views` |
 | `stats` | Once | Nothing, reads the database only | Nothing |
@@ -21,16 +21,18 @@ time while the status is live. `listen` does so every 5 minutes, `sync` once.
 
 ## Publishing
 
-1. Select the jpg, jpeg and png files of the folder, sorted by filename.
-2. Skip files whose SHA-256 hash matches a post from the last 24 hours, or an earlier file in the folder.
-3. Check that the WAHA session is `WORKING`.
-4. Post one image at a time and record it before sending the next.
+1. List the files of the folder, sorted by filename. Subfolders, names starting with `.`, `Thumbs.db` and
+   `desktop.ini` are ignored.
+2. Stop if any file is not jpg, jpeg, png or mp4, or is larger than 37.5 MB. The error names all of them.
+3. Skip files whose SHA-256 hash matches a post from the last 24 hours, or an earlier file in the folder.
+4. Check that the WAHA session is `WORKING`.
+5. Post one file at a time and record it before sending the next.
 
-`--dry-run` stops after step 2 and does not contact WAHA.
+`--dry-run` stops after step 3 and does not contact WAHA.
 
 Publishing stops at the first error, because continuing would break the order. There is no automatic
-retry: after a timeout the image may already be online. Check the phone, then run the same command
-again to continue with the images that were not recorded.
+retry: after a timeout the file may already be online. Check the phone, then run the same command
+again to continue with the files that were not recorded.
 
 ## WAHA endpoints
 
@@ -40,15 +42,22 @@ Used with WAHA 2026.11.1, engine WEBJS.
 |---|---|
 | Session status | `GET /api/sessions/{session}` |
 | Post an image | `POST /api/{session}/status/image` with a base64 `file` |
+| Post a video | `POST /api/{session}/status/video` with a base64 `file` and `convert: true` |
 | Viewers | `GET /api/{session}/chats/status@broadcast/messages/{id}`, field `_data.receipts.read` |
 | Likes | `ws://<host>/ws?session=…&events=message.reaction` |
 
+- Videos need the Docker image `devlikeapro/waha:chrome`. `convert` makes WAHA re-encode them to H.264
+  before the upload, so the tool waits up to 10 minutes for the answer.
+- WAHA accepts request bodies up to 50 MB. Base64 adds a third, so a file can have 37.5 MB.
 - WEBJS rejects the `contacts` field. The phone's status privacy setting decides who sees the status.
 - `receipts: null` means the lookup failed. It is reported as an error, not as zero views.
 - The raw message also has a `hasReaction` flag, but it does not say who reacted or with which emoji.
 
-Posting and views were confirmed with real posts on 2026-12-22. Likes are covered by tests with a fake
+Posting images and their views were confirmed with real posts on 2026-12-22. Likes are covered by tests with a fake
 WAHA server, but had not yet been seen from a real status at that time.
+
+Videos have not been posted to a real status yet (as of 2026-12-23). Confirmed so far: WAHA's conversion
+command produces H.264 from a test video, and WAHA accepts a request with a file at the size limit.
 
 ## Database
 
@@ -71,6 +80,8 @@ SQLite file at `DB_PATH`. Times are Unix seconds.
 |---|---|
 | `Session … is SCAN_QR_CODE` or `FAILED` | Start the session in the WAHA dashboard and scan the QR code |
 | `WAHA refused the websocket` | `WAHA_API_KEY` in `.env` is wrong |
+| `Use "devlikeapro/waha:chrome" docker image` | WAHA runs on Chromium. Recreate the container from that image |
+| `Nothing was posted. Fix or remove these files` | Convert, shrink or remove the named files, then run `publish` again |
 | Views stay at 0 | Run `sync`. Viewers without read receipts are never reported |
 | Likes stay at 0 | `listen` was not running when the like was given |
 
