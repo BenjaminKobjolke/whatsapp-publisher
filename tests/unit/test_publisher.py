@@ -68,9 +68,8 @@ def test_unsupported_and_oversized_files_are_all_named(
         publisher.select(images / "3.mov")
 
 
-def test_oversized_image_is_rejected_even_with_ffmpeg(
-    client: MagicMock, store: StatusStore, images: Path, shrink: MagicMock
-) -> None:
+@pytest.mark.usefixtures("shrink")
+def test_oversized_image_is_rejected_even_with_ffmpeg(client: MagicMock, store: StatusStore, images: Path) -> None:
     (images / "1.jpg").write_bytes(b"123456")
     with pytest.raises(PublishError, match="too large") as error:
         _publisher(client, store).select(images)
@@ -117,7 +116,7 @@ def test_failed_shrinking_posts_nothing(client: MagicMock, store: StatusStore, i
     (images / "3.mp4").write_bytes(b"original 3")
     targets: list[Path] = []
 
-    def fail_second(source: Path, target: Path) -> None:
+    def fail_second(_source: Path, target: Path) -> None:
         if targets:
             raise PublishError("too long")
         target.write_bytes(b"tiny")
@@ -191,7 +190,7 @@ def test_failure_stops_without_retry_and_keeps_earlier_posts(
     make_files(images, "1.jpg", "2.jpg", "3.jpg")
     client.post_media.side_effect = ["ID1", WahaError("timeout"), "ID3"]
     publisher = _publisher(client, store)
-    with pytest.raises(PublishError, match="2.jpg.*phone"):
+    with pytest.raises(PublishError, match=r"2\.jpg.*phone"):
         list(publisher.publish(publisher.select(images)))
     assert client.post_media.call_count == 2
     assert [item.already_posted for item in publisher.select(images)] == [True, False, False]
@@ -206,11 +205,13 @@ def test_progress_is_logged_until_the_operation_ends(
     info.side_effect = lambda *_, **__: updated_twice.set() if info.call_count >= 3 else None
     threads = threading.active_count()
 
-    with pytest.raises(type(failure)) if failure else nullcontext():
-        with _report_progress("Working", file="1.mp4"):
-            assert updated_twice.wait(timeout=5)
-            if failure:
-                raise failure
+    with (
+        pytest.raises(type(failure)) if failure else nullcontext(),
+        _report_progress("Working", file="1.mp4"),
+    ):
+        assert updated_twice.wait(timeout=5)
+        if failure:
+            raise failure
     assert threading.active_count() == threads
     assert info.mock_calls[:2] == [
         call("Working", file="1.mp4"),
