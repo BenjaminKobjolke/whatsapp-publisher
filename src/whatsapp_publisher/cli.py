@@ -37,6 +37,7 @@ def create_argument_parser() -> argparse.ArgumentParser:
     publish = commands.add_parser("publish", help="post one image or video, or all of a folder in filename order")
     publish.add_argument("path", type=Path, help="file or folder")
     publish.add_argument("--dry-run", action="store_true", help="list the files without posting them")
+    publish.add_argument("--caption", help="text shown with the first file that is posted")
     commands.add_parser("sync", help="fetch the views of all live posts once")
     commands.add_parser("listen", help="record likes, replies and views until Ctrl-C; submit hourly")
     commands.add_parser("submit", help="send the recorded views, likes and replies to the statistics API once")
@@ -44,7 +45,7 @@ def create_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _publish(publisher: Publisher, path: Path, dry_run: bool) -> int:
+def _publish(publisher: Publisher, path: Path, dry_run: bool, caption: str | None) -> int:
     selection = publisher.select(path)
     for file in selection:
         if file.already_posted:
@@ -52,7 +53,7 @@ def _publish(publisher: Publisher, path: Path, dry_run: bool) -> int:
         elif dry_run:
             print(f"post  {file.path.name}{'  (will be shrunk)' if file.needs_shrinking else ''}")
     if not dry_run:
-        for post in publisher.publish(selection):
+        for post in publisher.publish(selection, caption):
             print(f"posted  {Path(post.file_path).name}", flush=True)
     return EXIT_OK
 
@@ -90,7 +91,7 @@ def _submit(submitter: Submitter | None) -> int:
 def _run(args: argparse.Namespace, settings: Settings) -> int:
     with StatusStore(settings.db_path) as store, WahaClient(settings) as client:
         if args.command == "publish":
-            return _publish(Publisher(client, store, settings.session), args.path, args.dry_run)
+            return _publish(Publisher(client, store, settings.session), args.path, args.dry_run, args.caption)
         if args.command == "stats":
             return _stats(store)
         api = settings.statistics_api

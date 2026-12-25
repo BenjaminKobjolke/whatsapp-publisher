@@ -27,7 +27,7 @@ Python packages: `httpx`, `pydantic`, `websockets`.
 start.bat publish "D:\path\to\media" --dry-run
 start.bat listen
 start.bat publish "D:\path\to\media"
-start.bat publish "D:\path\to\media\video.mp4"
+start.bat publish "D:\path\to\media\video.mp4" --caption "Hello"
 start.bat sync
 start.bat stats
 start.bat submit
@@ -35,7 +35,7 @@ start.bat submit
 
 | Command | What it does |
 |---|---|
-| `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them and marks videos that will be shrunk. |
+| `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them and marks videos that will be shrunk. `--caption "<text>"` adds a caption to the first file that is posted. |
 | `listen` | Records likes and replies as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
 | `sync` | Updates the views of all posts from the last 24 hours once. |
 | `stats` | Prints views, likes and replies per post. Emoji-only replies are shown, others are only counted. |
@@ -45,7 +45,8 @@ start.bat submit
 events, so those sent while `listen` is not running can be lost. Views can be fetched at any time during the 24 hours.
 
 If posting fails, `publish` stops. Check on your phone whether the last file went online, then run the
-same command again: files recorded in the last 24 hours are skipped.
+same command again: files recorded in the last 24 hours are skipped. Leave out `--caption` if the captioned file is
+already online.
 
 Details: [docs/STATUS_PUBLISHING.md](docs/STATUS_PUBLISHING.md).
 

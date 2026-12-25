@@ -52,7 +52,7 @@ class WahaClient:
                 "Start it in the WAHA dashboard and scan the QR code."
             )
 
-    def post_media(self, path: Path) -> str:
+    def post_media(self, path: Path, caption: str | None = None) -> str:
         """Post an image or video as status and return its message ID."""
         mimetype = MEDIA_MIMETYPES[path.suffix.lower()]
         kind = mimetype.split("/")[0]
@@ -62,6 +62,8 @@ class WahaClient:
             "data": base64.b64encode(path.read_bytes()).decode("ascii"),
         }
         body: dict[str, object] = {"file": file}
+        if caption:
+            body["caption"] = caption
         timeout = REQUEST_TIMEOUT_SECONDS
         if kind == VIDEO_KIND:
             body["convert"] = True  # WhatsApp plays only H.264 mp4

@@ -27,17 +27,29 @@ def test_require_working_accepts_working_session() -> None:
 
 
 def test_require_working_names_the_actual_status() -> None:
-    with _client(lambda _: httpx.Response(200, json={"status": "SCAN_QR_CODE"})) as client:
-        with pytest.raises(WahaError, match="SCAN_QR_CODE"):
-            client.require_working()
+    with (
+        _client(lambda _: httpx.Response(200, json={"status": "SCAN_QR_CODE"})) as client,
+        pytest.raises(WahaError, match="SCAN_QR_CODE"),
+    ):
+        client.require_working()
 
 
 @pytest.mark.parametrize(
-    ("name", "kind", "mimetype", "extra", "timeout"),
-    [("a.png", "image", "image/png", {}, 120), ("a.MP4", "video", "video/mp4", {"convert": True}, 600)],
+    ("name", "caption", "kind", "mimetype", "extra", "timeout"),
+    [
+        ("a.png", None, "image", "image/png", {}, 120),
+        ("a.png", "", "image", "image/png", {}, 120),
+        ("a.MP4", "Hi", "video", "video/mp4", {"convert": True, "caption": "Hi"}, 600),
+    ],
 )
 def test_post_media_sends_base64_file(
-    tmp_path: Path, name: str, kind: str, mimetype: str, extra: dict[str, bool], timeout: int
+    tmp_path: Path,
+    name: str,
+    caption: str | None,
+    kind: str,
+    mimetype: str,
+    extra: dict[str, bool | str],
+    timeout: int,
 ) -> None:
     make_files(tmp_path, name)
 
@@ -52,7 +64,7 @@ def test_post_media_sends_base64_file(
         return httpx.Response(201, json={"id": {"id": "AAA"}})
 
     with _client(handler) as client:
-        assert client.post_media(tmp_path / name) == "AAA"
+        assert client.post_media(tmp_path / name, caption) == "AAA"
 
 
 def test_get_views() -> None:
@@ -74,15 +86,13 @@ def test_get_views() -> None:
     ],
 )
 def test_bad_responses_become_waha_errors(response: httpx.Response) -> None:
-    with _client(lambda _: response) as client:
-        with pytest.raises(WahaError):
-            client.get_views("AAA")
+    with _client(lambda _: response) as client, pytest.raises(WahaError):
+        client.get_views("AAA")
 
 
 def test_connection_failure_becomes_waha_error() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")
 
-    with _client(handler) as client:
-        with pytest.raises(WahaError, match="refused"):
-            client.require_working()
+    with _client(handler) as client, pytest.raises(WahaError, match="refused"):
+        client.require_working()

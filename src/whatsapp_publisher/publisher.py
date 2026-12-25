@@ -99,10 +99,11 @@ class Publisher:
             seen.add(sha256)
         return selection
 
-    def publish(self, selection: Iterable[SelectedFile]) -> Iterator[Post]:
+    def publish(self, selection: Iterable[SelectedFile], caption: str | None = None) -> Iterator[Post]:
         """Post each new file and yield it once recorded; stop at the first failure to keep the order.
 
         Videos are shrunk before the first post, so that a failed conversion posts nothing.
+        Only the first new file gets the caption.
         """
         self._client.require_working()
         files = [file for file in selection if not file.already_posted]
@@ -115,12 +116,13 @@ class Publisher:
             for file in files:
                 try:
                     with _report_progress("Sending to WAHA", file=file.path.name):
-                        message_id = self._client.post_media(shrunk.get(file.path, file.path))
+                        message_id = self._client.post_media(shrunk.get(file.path, file.path), caption=caption)
                 except WahaError as error:
                     raise PublishError(
                         f"Stopped at {file.path.name}: {error}. The file may be online anyway, "
                         "so check the status on your phone before you run publish again."
                     ) from error
+                caption = None
                 post = Post(message_id, self._session, str(file.path.resolve()), file.sha256, int(time.time()))
                 self._store.add_post(post)
                 yield post

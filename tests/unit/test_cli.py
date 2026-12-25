@@ -14,6 +14,7 @@ from whatsapp_publisher.collector import Collector
 from whatsapp_publisher.errors import WahaError
 from whatsapp_publisher.models import Reply, SyncResult
 from whatsapp_publisher.store import StatusStore
+from whatsapp_publisher.waha_client import WahaClient
 
 
 @pytest.fixture(autouse=True)
@@ -55,6 +56,16 @@ def test_dry_run_marks_videos_to_shrink_without_converting(
     assert main(["publish", str(images), "--dry-run"]) == 0
     shrink.assert_not_called()
     assert capsys.readouterr().out.splitlines() == ["post  1.jpg", "post  2.mp4  (will be shrunk)", "skip  3.mp4"]
+
+
+def test_publish_sends_the_caption(images: Path) -> None:
+    make_files(images, "1.jpg")
+    with (
+        patch.object(WahaClient, "require_working"),
+        patch.object(WahaClient, "post_media", return_value="AAA") as post_media,
+    ):
+        assert main(["publish", str(images), "--caption", "Hi"]) == 0
+    post_media.assert_called_once_with(images / "1.jpg", caption="Hi")
 
 
 def test_stats_output(env: Path, capsys: pytest.CaptureFixture[str]) -> None:

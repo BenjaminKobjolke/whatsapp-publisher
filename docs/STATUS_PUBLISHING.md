@@ -36,6 +36,16 @@ Publishing stops at the first error, because continuing would break the order. T
 retry: after a timeout the file may already be online. Check the phone, then run the same command
 again to continue with the files that were not recorded.
 
+### Captions
+
+`--caption "<text>"` adds a caption to the first file that the run posts, image or video. Later files get none, and
+files skipped in step 3 do not count. An empty text sends no caption.
+
+- After an error, leave out `--caption` if the captioned file is already online. Otherwise the next file
+  gets the caption too.
+- `--dry-run` does not show the caption, and the database does not store it.
+- The `caption` field is taken from the WAHA API schema. It has not been confirmed with a real post yet.
+
 ### Progress
 
 Each step is logged to stderr, with the elapsed time every 10 seconds while a file is being shrunk or sent.
@@ -62,8 +72,8 @@ Used with WAHA 2026.11.1, engine WEBJS.
 | Purpose | Call |
 |---|---|
 | Session status | `GET /api/sessions/{session}` |
-| Post an image | `POST /api/{session}/status/image` with a base64 `file` |
-| Post a video | `POST /api/{session}/status/video` with a base64 `file` and `convert: true` |
+| Post an image | `POST /api/{session}/status/image` with a base64 `file` and an optional `caption` |
+| Post a video | `POST /api/{session}/status/video` with a base64 `file`, `convert: true` and an optional `caption` |
 | Viewers | `GET /api/{session}/chats/status@broadcast/messages/{id}`, field `_data.receipts.read` |
 | Likes and replies | `ws://<host>/ws?session=…&events=message.reaction&events=message` |
 
