@@ -107,3 +107,11 @@ def test_unreachable_api(store: StatusStore) -> None:
 def test_broken_answer_is_a_submit_error(store: StatusStore, error: Exception) -> None:
     with patch.object(StatisticsApiClient, "submit_run", side_effect=error), pytest.raises(SubmitError):
         Submitter(SupplierConfig("http://api.test", KEY), store, "test").submit()
+
+
+def test_error_report_names_the_whole_supplier(store: StatusStore) -> None:
+    with api_stub(201, {"stored": True}) as (url, requests):
+        Submitter(SupplierConfig(url, KEY), store, "test").report_error("Down")
+    (request,) = requests
+    assert request.path == "/api/v1/supplier-errors"
+    assert request.body == {"source_key": None, "source_name": None, "message": "Down"}

@@ -1,5 +1,5 @@
 import time
-from unittest.mock import DEFAULT, MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, call, patch
 
 import pytest
 from websockets.exceptions import ConnectionClosedError
@@ -149,3 +149,56 @@ def test_failed_submit_neither_ends_listen_nor_repeats_after_a_reconnect(
     _listen(Collector(client, store, SETTINGS, submitter), dropped, _connection(reaction_event(), KeyboardInterrupt()))
     submitter.submit.assert_called_once()
     assert store.stats()[0].emojis == ("💚",)
+
+
+def test_a_failed_poll_is_reported_after_the_submit(
+    client: MagicMock, store: StatusStore, submitter: MagicMock
+) -> None:
+    client.require_working.side_effect = WahaError("SCAN_QR_CODE")
+    _listen(Collector(client, store, SETTINGS, submitter), _connection(KeyboardInterrupt()))
+    # The stored run clears the error, so the report has to follow it.
+    assert submitter.mock_calls == [call.submit(), call.report_error("SCAN_QR_CODE")]
+
+
+def test_posts_that_were_not_updated_are_reported_until_a_clean_poll(
+    client: MagicMock, store: StatusStore, submitter: MagicMock
+) -> None:
+    client.get_views.side_effect = [WahaError("gone"), []]
+    with patch.object(collector_module, "VIEW_POLL_SECONDS", 0), patch.object(collector_module, "SUBMIT_SECONDS", 0):
+        _listen(Collector(client, store, SETTINGS, submitter), _connection(reaction_event(), KeyboardInterrupt()))
+    message = "The views of 1 of 1 posts could not be updated"
+    assert submitter.mock_calls == [call.submit(), call.report_error(message), call.submit()]
+
+
+def test_an_outage_is_reported_once_per_hour_without_the_api_key(
+    client: MagicMock, store: StatusStore, submitter: MagicMock
+) -> None:
+    now = 1000.0
+
+    def clock() -> float:
+        return now
+
+    def connect(url: str) -> object:
+        nonlocal now
+        now += 1200  # an attempt every 20 minutes
+        if now > 1000 + 6 * 1200:
+            raise KeyboardInterrupt
+        raise OSError(url)
+
+    with (
+        patch.object(collector_module, "connect", side_effect=connect),
+        patch.object(collector_module, "RECONNECT_DELAY_SECONDS", 0),
+        patch("whatsapp_publisher.collector.time.monotonic", side_effect=clock),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        Collector(client, store, SETTINGS, submitter).listen()
+    assert submitter.mock_calls == [call.report_error("The connection to WAHA is lost")] * 2
+
+
+def test_a_rejected_key_is_reported_before_listen_stops(
+    client: MagicMock, store: StatusStore, submitter: MagicMock
+) -> None:
+    rejected = _connection(ConnectionClosedError(Close(1008, "Unauthorized"), None))
+    with patch.object(collector_module, "connect", return_value=rejected), pytest.raises(WahaError):
+        Collector(client, store, SETTINGS, submitter).listen()
+    assert submitter.mock_calls[-1] == call.report_error("WAHA refused the websocket")

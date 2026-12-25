@@ -38,6 +38,7 @@ class Collector:
         self._submitter = submitter
         self._next_poll = 0.0
         self._next_submit = 0.0 if submitter else math.inf
+        self._poll_failure: str | None = None
 
     def sync_views(self) -> SyncResult:
         """Fetch the viewers of all live posts; one failing post does not stop the others."""
@@ -74,10 +75,20 @@ class Collector:
                     self._receive(connection)
             except (OSError, WebSocketException) as error:
                 if isinstance(error, ConnectionClosed) and error.rcvd and error.rcvd.code == WS_POLICY_VIOLATION:
+                    if self._submitter:
+                        self._submitter.report_error("WAHA refused the websocket")
                     raise WahaError(f"WAHA refused the websocket: {error}") from error
                 # Likes and replies of the gap are lost: WAHA does not replay events.
                 AppLogger.warning("Connection lost, reconnecting", error=error)
+                self._report_outage()
                 time.sleep(RECONNECT_DELAY_SECONDS)
+
+    def _report_outage(self) -> None:
+        """Submits happen only while connected, so an outage takes their hourly slot."""
+        if self._submitter and time.monotonic() >= self._next_submit:
+            # Not the exception text: the websocket URL carries the API key.
+            self._submitter.report_error("The connection to WAHA is lost")
+            self._next_submit = time.monotonic() + SUBMIT_SECONDS
 
     def _receive(self, connection: ClientConnection) -> None:
         while True:
@@ -98,8 +109,13 @@ class Collector:
         try:
             result = self.sync_views()
             AppLogger.info("Views updated", posts=result.synced, failed=result.failed, views=result.views)
+            total = result.synced + result.failed
+            self._poll_failure = (
+                f"The views of {result.failed} of {total} posts could not be updated" if result.failed else None
+            )
         except WahaError as error:
             AppLogger.warning("Views not updated", error=error)
+            self._poll_failure = str(error)
 
     def _submit(self, submitter: Submitter) -> None:
         try:
@@ -107,6 +123,9 @@ class Collector:
             AppLogger.info("Statistics submitted", posts=len(run.posts), days=len(run.daily))
         except SubmitError as error:
             AppLogger.warning("Statistics not submitted, next attempt in an hour", error=error)
+        # After the submit: the stored run holds old figures and clears the error.
+        if self._poll_failure:
+            submitter.report_error(self._poll_failure)
 
     def _handle(self, message: str | bytes) -> None:
         try:

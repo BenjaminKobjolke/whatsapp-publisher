@@ -61,3 +61,7 @@ class Submitter:
         except (ApiSubmitError, OSError, HTTPException) as error:
             raise SubmitError(f"Nothing submitted: {error}") from error
         return run
+
+    def report_error(self, message: str) -> None:
+        """Show the message on the dashboard until the next stored run; never raises."""
+        self._client.report_error(message)
