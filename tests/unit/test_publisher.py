@@ -1,17 +1,16 @@
 import hashlib
-import threading
 import time
-from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, call
 
 import pytest
+from publisher_library import format_local_time
 
 from tests.helpers import make_files, make_post
 from whatsapp_publisher.app_logger import AppLogger
 from whatsapp_publisher.constants import STATUS_LIFETIME_SECONDS
 from whatsapp_publisher.errors import PublishError, WahaError
-from whatsapp_publisher.publisher import Publisher, _report_progress
+from whatsapp_publisher.publisher import Publisher
 from whatsapp_publisher.store import StatusStore
 from whatsapp_publisher.waha_client import WahaClient
 
@@ -100,8 +99,6 @@ def test_oversized_video_is_posted_as_a_shrunk_copy(
     assert posts[1].file_path == str((images / "2.MP4").resolve())
     assert posts[1].sha256 == hashlib.sha256(b"original").hexdigest()
     assert info.mock_calls == [
-        call("Shrinking video", file="2.MP4"),
-        call("Video shrunk", file="2.MP4", size_mb=0.0),
         call("Sending to WAHA", file="1.jpg"),
         call("Sending to WAHA", file="2.MP4"),
     ]
@@ -116,7 +113,7 @@ def test_failed_shrinking_posts_nothing(client: MagicMock, store: StatusStore, i
     (images / "3.mp4").write_bytes(b"original 3")
     targets: list[Path] = []
 
-    def fail_second(_source: Path, target: Path) -> None:
+    def fail_second(_source: Path, target: Path, **_: object) -> None:
         if targets:
             raise PublishError("too long")
         target.write_bytes(b"tiny")
@@ -167,12 +164,50 @@ def test_publish_captions_only_the_first_new_file(client: MagicMock, store: Stat
     ]
 
 
-def test_expired_post_can_be_posted_again(client: MagicMock, store: StatusStore, images: Path) -> None:
-    make_files(images, "1.jpg")
+@pytest.fixture
+def mixed(store: StatusStore, images: Path) -> Path:
+    """1.jpg is new, 2.jpg online, 3.mp4 expired, 4.mp4 a copy of 3.mp4 and too large like it."""
+    now = int(time.time())
+    for name, content in (("1.jpg", b"new"), ("2.jpg", b"live"), ("3.mp4", b"expired"), ("4.mp4", b"expired")):
+        (images / name).write_bytes(content)
+    for content, age in ((b"live", 0), (b"expired", STATUS_LIFETIME_SECONDS)):
+        sha256 = hashlib.sha256(content).hexdigest()
+        store.add_post(make_post(content.decode(), sha256=sha256, posted_at=now - age))
+    return images
+
+
+def test_expired_post_stops_the_whole_run(
+    client: MagicMock, store: StatusStore, mixed: Path, shrink: MagicMock
+) -> None:
     publisher = _publisher(client, store)
-    sha256 = publisher.select(images)[0].sha256
-    store.add_post(make_post(sha256=sha256, posted_at=int(time.time()) - STATUS_LIFETIME_SECONDS - 1))
-    assert not publisher.select(images)[0].already_posted
+    selection = publisher.select(mixed)
+    assert [item.already_posted for item in selection] == [False, True, False, True]
+    expired_at = selection[2].expired_post_at
+    assert expired_at is not None
+    assert [item.expired_post_at for item in selection] == [None, None, expired_at, None]
+
+    with pytest.raises(PublishError) as error:
+        list(publisher.publish(iter(selection)))
+    assert str(error.value) == (
+        f"Nothing was posted. Already posted before: 3.mp4 on {format_local_time(expired_at)}. "
+        "Add --again to post them anyway"
+    )
+    assert client.mock_calls == []
+    shrink.assert_not_called()
+    assert len(store.stats()) == 2
+
+
+@pytest.mark.usefixtures("shrink")
+def test_again_posts_expired_files_but_no_live_ones(client: MagicMock, store: StatusStore, mixed: Path) -> None:
+    publisher = _publisher(client, store)
+    client.post_media.side_effect = ["ID1", WahaError("timeout"), "ID3"]
+    with pytest.raises(PublishError, match=r"3\.mp4.*phone"):
+        list(publisher.publish(publisher.select(mixed), again=True))
+    # The same command continues after the file that was posted.
+    posts = list(publisher.publish(publisher.select(mixed), again=True))
+    assert [(post.message_id, Path(post.file_path).name) for post in posts] == [("ID3", "3.mp4")]
+    assert list(publisher.publish(publisher.select(mixed), again=True)) == []
+    assert client.post_media.call_count == 3
 
 
 def test_logged_out_session_posts_nothing(client: MagicMock, store: StatusStore, images: Path) -> None:
@@ -194,26 +229,3 @@ def test_failure_stops_without_retry_and_keeps_earlier_posts(
         list(publisher.publish(publisher.select(images)))
     assert client.post_media.call_count == 2
     assert [item.already_posted for item in publisher.select(images)] == [True, False, False]
-
-
-@pytest.mark.parametrize("failure", [None, PublishError("x"), KeyboardInterrupt()])
-def test_progress_is_logged_until_the_operation_ends(
-    failure: BaseException | None, info: MagicMock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("whatsapp_publisher.publisher.PROGRESS_SECONDS", 0.01)
-    updated_twice = threading.Event()
-    info.side_effect = lambda *_, **__: updated_twice.set() if info.call_count >= 3 else None
-    threads = threading.active_count()
-
-    with (
-        pytest.raises(type(failure)) if failure else nullcontext(),
-        _report_progress("Working", file="1.mp4"),
-    ):
-        assert updated_twice.wait(timeout=5)
-        if failure:
-            raise failure
-    assert threading.active_count() == threads
-    assert info.mock_calls[:2] == [
-        call("Working", file="1.mp4"),
-        call("Working, still running", file="1.mp4", seconds=0),
-    ]

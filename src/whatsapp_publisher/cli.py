@@ -7,8 +7,9 @@ import sqlite3
 import sys
 import unicodedata
 from collections.abc import Sequence
-from datetime import datetime
 from pathlib import Path
+
+from publisher_library import format_local_time, format_preview
 
 from whatsapp_publisher.app_logger import AppLogger
 from whatsapp_publisher.collector import Collector
@@ -38,6 +39,7 @@ def create_argument_parser() -> argparse.ArgumentParser:
     publish.add_argument("path", type=Path, help="file or folder")
     publish.add_argument("--dry-run", action="store_true", help="list the files without posting them")
     publish.add_argument("--caption", help="text shown with the first file that is posted")
+    publish.add_argument("--again", action="store_true", help="post files even if they were posted before and expired")
     commands.add_parser("sync", help="fetch the views of all live posts once")
     commands.add_parser("listen", help="record likes, replies and views until Ctrl-C; submit hourly")
     commands.add_parser("submit", help="send the recorded views, likes and replies to the statistics API once")
@@ -45,15 +47,15 @@ def create_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _publish(publisher: Publisher, path: Path, dry_run: bool, caption: str | None) -> int:
+def _publish(publisher: Publisher, path: Path, dry_run: bool, caption: str | None, again: bool) -> int:
     selection = publisher.select(path)
     for file in selection:
         if file.already_posted:
             print(f"skip  {file.path.name}")
         elif dry_run:
-            print(f"post  {file.path.name}{'  (will be shrunk)' if file.needs_shrinking else ''}")
+            print(format_preview(file.path.name, file.expired_post_at, file.needs_shrinking, again=again))
     if not dry_run:
-        for post in publisher.publish(selection, caption):
+        for post in publisher.publish(selection, caption, again=again):
             print(f"posted  {Path(post.file_path).name}", flush=True)
     return EXIT_OK
 
@@ -71,7 +73,7 @@ def _is_emoji_only(text: str) -> bool:
 
 def _stats(store: StatusStore) -> int:
     for entry in store.stats():
-        posted_at = datetime.fromtimestamp(entry.post.posted_at).strftime("%Y-%m-%d %H:%M")
+        posted_at = format_local_time(entry.post.posted_at)
         name = Path(entry.post.file_path).name
         likes = f"{len(entry.emojis)} likes  {''.join(entry.emojis)}".rstrip()
         # Replies with words are private messages and only counted.
@@ -91,7 +93,8 @@ def _submit(submitter: Submitter | None) -> int:
 def _run(args: argparse.Namespace, settings: Settings) -> int:
     with StatusStore(settings.db_path) as store, WahaClient(settings) as client:
         if args.command == "publish":
-            return _publish(Publisher(client, store, settings.session), args.path, args.dry_run, args.caption)
+            publisher = Publisher(client, store, settings.session)
+            return _publish(publisher, args.path, args.dry_run, args.caption, args.again)
         if args.command == "stats":
             return _stats(store)
         api = settings.statistics_api

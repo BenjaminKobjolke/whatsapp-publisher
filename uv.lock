@@ -283,6 +283,21 @@ wheels = [
 ]
 
 [[package]]
+name = "publisher-library"
+version = "0.1.0"
+source = { editable = "../publisher-library" }
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = ">=2.5.0" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "pytest-timeout", specifier = ">=2.4.0" },
+    { name = "ruff", specifier = ">=0.17.8" },
+]
+
+[[package]]
 name = "pydantic"
 version = "2.14.4"
 source = { registry = "https://pypi.org/simple" }
@@ -617,6 +632,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
+    { name = "publisher-library" },
     { name = "pydantic" },
     { name = "statistics-api-supplier-library" },
     { name = "websockets" },
@@ -634,6 +650,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "publisher-library", editable = "../publisher-library" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "statistics-api-supplier-library", editable = "../../Intern/statistics-api-supplier-library" },
     { name = "websockets", specifier = ">=17.4" },

@@ -12,23 +12,14 @@ EVENT_MESSAGE = "message"  # incoming only, unlike message.any
 # WAHA accepts the socket first and then closes it with this code when the API key is wrong.
 WS_POLICY_VIOLATION = 1008
 
-MEDIA_MIMETYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".mp4": "video/mp4"}
-VIDEO_KIND = "video"
 # WAHA accepts 50 MB of JSON. 4 KB are kept for the fields around the data; base64 turns 3 bytes into 4.
 MAX_FILE_BYTES = (50 * 1024 * 1024 - 4096) // 4 * 3
 # Larger videos are shrunk to this size and quality.
 MAX_VIDEO_SHORT_SIDE_PX = 720
-AUDIO_BITRATE_BPS = 128_000
-MIN_VIDEO_BITRATE_BPS = 300_000
-# The rest is kept for the container and for inaccurate bitrates.
-VIDEO_SIZE_FACTOR = 0.9
-# Windows creates these by itself.
-IGNORED_FILES = {"thumbs.db", "desktop.ini"}
 
 STATUS_LIFETIME_SECONDS = 24 * 60 * 60
 VIEW_POLL_SECONDS = 5 * 60
 SUBMIT_SECONDS = 60 * 60
-PROGRESS_SECONDS = 10
 RECONNECT_DELAY_SECONDS = 5
 # Windows delivers Ctrl-C only between two waits for a message.
 MAX_RECEIVE_WAIT_SECONDS = 1

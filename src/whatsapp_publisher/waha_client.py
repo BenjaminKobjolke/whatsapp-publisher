@@ -6,17 +6,16 @@ from types import TracebackType
 from typing import TypeVar
 
 import httpx
+from publisher_library import MEDIA_MIMETYPES, VIDEO_KIND
 from pydantic import BaseModel, ValidationError
 
 from whatsapp_publisher.constants import (
     API_KEY_HEADER,
-    MEDIA_MIMETYPES,
     MEDIA_STATUS_PATH,
     REQUEST_TIMEOUT_SECONDS,
     SESSION_PATH,
     SESSION_WORKING,
     STATUS_MESSAGE_PATH,
-    VIDEO_KIND,
     VIDEO_TIMEOUT_SECONDS,
 )
 from whatsapp_publisher.errors import WahaError

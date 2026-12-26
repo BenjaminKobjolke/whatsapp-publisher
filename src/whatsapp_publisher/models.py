@@ -57,6 +57,7 @@ class SelectedFile:
     sha256: str
     already_posted: bool
     needs_shrinking: bool
+    expired_post_at: int | None = None  # set when the file was posted before, but is no longer online
 
 
 @dataclass(frozen=True)

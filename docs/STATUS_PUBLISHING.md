@@ -25,16 +25,36 @@ time while the status is live. `listen` does so every 5 minutes, `sync` once.
    subfolders, names starting with `.`, `Thumbs.db` and `desktop.ini` are ignored.
 2. Stop if any file is not jpg, jpeg, png or mp4, or is larger than 37.5 MB. The error names all of them.
    Larger mp4 files are accepted if `ffmpeg` and `ffprobe` are on the `PATH`.
-3. Skip files whose SHA-256 hash matches a post from the last 24 hours, or an earlier file in the folder.
+3. Compare the SHA-256 hash of each file with all posts of the session. Skip a file that was posted in the last
+   24 hours or that equals an earlier file in the folder. Stop if a file was posted longer ago, unless `--again` is given.
 4. Check that the WAHA session is `WORKING`.
 5. Shrink the mp4 files that are too large. If one fails, nothing is posted.
 6. Post one file at a time and record it before sending the next.
 
 `--dry-run` stops after step 3 and does not contact WAHA. It marks files for step 5 with `(will be shrunk)`.
+Files that would stop the run are listed as `repeat` and the exit code stays 0, see below.
 
 Publishing stops at the first error, because continuing would break the order. There is no automatic
 retry: after a timeout the file may already be online. Check the phone, then run the same command
 again to continue with the files that were not recorded.
+
+### Files that were posted before
+
+The hash depends only on the content, not on the name or folder. The most recent post of the same content decides:
+
+| Last posted | `publish` | `publish --again` |
+|---|---|---|
+| Never | Posts it | Posts it |
+| In the last 24 hours | Skips it | Skips it |
+| Earlier | Posts nothing, also none of the other files | Posts it |
+
+- The error names every such file: `Nothing was posted. Already posted before: 1.jpg on 2026-12-20 14:30. Add --again to
+  post them anyway`.
+- `--dry-run` shows `repeat  1.jpg  (already posted on 2026-12-20 14:30)`, and with `--again`
+  `post  1.jpg  (already posted on 2026-12-20 14:30)`.
+- After an error halfway, the same command with `--again` continues: files that just went online and were recorded are skipped.
+- A file that was exported, resized or compressed again has another hash and counts as new. Posts made on the phone, from
+  another session or by another publisher are not compared.
 
 ### Captions
 
@@ -118,6 +138,7 @@ SQLite file at `DB_PATH`. Times are Unix seconds.
 | `WAHA refused the websocket` | `WAHA_API_KEY` in `.env` is wrong |
 | `Use "devlikeapro/waha:chrome" docker image` | WAHA runs on Chromium. Recreate the container from that image |
 | `Nothing was posted. Fix or remove these files` | Convert, shrink or remove the named files, then run `publish` again |
+| `Already posted before: …` | Remove the named files from the folder, or add `--again` to post them once more |
 | `install ffmpeg to have it shrunk` | Install ffmpeg, open a new terminal and check that `ffmpeg` and `ffprobe` start |
 | `too long to shrink` | Cut the video into parts of at most 11 minutes |
 | Views stay at 0 | Run `sync`. Viewers without read receipts are never reported |
@@ -125,6 +146,9 @@ SQLite file at `DB_PATH`. Times are Unix seconds.
 
 ## Code
 
-All in `src/whatsapp_publisher/`: `cli.py` (commands), `publisher.py` (posting), `video_shrinker.py` (ffmpeg),
+All in `src/whatsapp_publisher/`: `cli.py` (commands), `publisher.py` (posting),
 `collector.py` (views, likes and replies), `submitter.py` (statistics API), `waha_client.py` (HTTP), `store.py` (SQLite),
 `models.py` (payload validation).
+
+File listing and checks, the hash and repeat check, progress messages and ffmpeg are in
+[`publisher-library`](../../publisher-library/README.md), which the other publishers use too.

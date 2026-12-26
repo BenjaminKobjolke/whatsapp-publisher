@@ -1,3 +1,4 @@
+import hashlib
 import subprocess
 import sys
 import time
@@ -6,6 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from publisher_library import format_local_time
 from statistics_api_supplier.testing import api_stub
 
 from tests.helpers import make_files, make_post
@@ -56,6 +58,26 @@ def test_dry_run_marks_videos_to_shrink_without_converting(
     assert main(["publish", str(images), "--dry-run"]) == 0
     shrink.assert_not_called()
     assert capsys.readouterr().out.splitlines() == ["post  1.jpg", "post  2.mp4  (will be shrunk)", "skip  3.mp4"]
+
+
+def test_expired_file_needs_again(env: Path, images: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (images / "renamed.jpg").write_bytes(b"old")
+    with StatusStore(env) as store:
+        store.add_post(make_post(sha256=hashlib.sha256(b"old").hexdigest(), posted_at=1))
+    when = f"(already posted on {format_local_time(1)})"
+    command = ["publish", str(images)]
+    with (
+        patch.object(WahaClient, "require_working"),
+        patch.object(WahaClient, "post_media", return_value="BBB") as post_media,
+    ):
+        assert main([*command, "--dry-run"]) == 0
+        assert main([*command, "--dry-run", "--again"]) == 0
+        assert capsys.readouterr().out.splitlines() == [f"repeat  renamed.jpg  {when}", f"post  renamed.jpg  {when}"]
+        assert main(command) == 1
+        assert "Already posted before: renamed.jpg" in capsys.readouterr().err
+        post_media.assert_not_called()
+        assert main([*command, "--again"]) == 0
+    assert capsys.readouterr().out == "posted  renamed.jpg\n"
 
 
 def test_publish_sends_the_caption(images: Path) -> None:

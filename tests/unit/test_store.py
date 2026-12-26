@@ -88,3 +88,11 @@ def test_daily_counts_by_utc_day_and_session(store: StatusStore) -> None:
         RunDay("2027-01-14", views=1, likes=0, replies=0),
         RunDay("2027-01-15", views=2, likes=1, replies=3),
     ]
+
+
+def test_last_posted_takes_the_newest_post_of_the_session(store: StatusStore) -> None:
+    store.add_post(make_post("NEW", sha256="a", posted_at=NOW))
+    store.add_post(make_post("OLD", sha256="a", posted_at=NOW - 5))
+    store.add_post(make_post("B", sha256="b", posted_at=1))
+    store.add_post(make_post("OTHER", sha256="c", session="other"))
+    assert store.last_posted("test") == {"a": NOW, "b": 1}

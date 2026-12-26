@@ -75,6 +75,13 @@ class StatusStore:
         )
         return [Post(*row) for row in rows]
 
+    def last_posted(self, session: str) -> dict[str, int]:
+        """Return when each file, identified by its hash, was last posted; expired posts count too."""
+        rows = self._db.execute(
+            "SELECT sha256, MAX(posted_at) FROM posts WHERE session = ? GROUP BY sha256", (session,)
+        )
+        return dict(rows.fetchall())
+
     def save_views(self, views: Iterable[View]) -> None:
         with self._db:
             self._db.executemany(

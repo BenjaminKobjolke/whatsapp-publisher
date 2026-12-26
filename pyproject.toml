@@ -11,6 +11,7 @@ license = "MIT"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "httpx>=0.29.0",
+    "publisher-library",
     "pydantic>=2.14.4",
     "statistics-api-supplier-library",
     "websockets>=17.4",
@@ -49,4 +50,5 @@ pythonpath = ["."]
 timeout = 120
 
 [tool.uv.sources]
+publisher-library = { path = "../publisher-library", editable = true }
 statistics-api-supplier-library = { path = "../../Intern/statistics-api-supplier-library", editable = true }

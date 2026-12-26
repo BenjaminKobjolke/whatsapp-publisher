@@ -5,10 +5,10 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from publisher_library import shrink_video
 
 from whatsapp_publisher.constants import ENV_STATISTICS_API_KEY, ENV_STATISTICS_API_URL
 from whatsapp_publisher.store import StatusStore
-from whatsapp_publisher.video_shrinker import shrink_video
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def images(tmp_path: Path) -> Path:
 @pytest.fixture
 def shrink(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Limit files to 5 bytes and replace the conversion by one that writes "tiny"."""
-    mock = MagicMock(spec=shrink_video, side_effect=lambda source, target: target.write_bytes(b"tiny"))
+    mock = MagicMock(spec=shrink_video, side_effect=lambda _source, target, **_: target.write_bytes(b"tiny"))
     monkeypatch.setattr("whatsapp_publisher.publisher.MAX_FILE_BYTES", 5)
     monkeypatch.setattr("whatsapp_publisher.publisher.is_available", lambda: True)
     monkeypatch.setattr("whatsapp_publisher.publisher.shrink_video", mock)

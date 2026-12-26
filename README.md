@@ -10,6 +10,7 @@ them to statistics-api, which feeds the statistics dashboard.
 - A running WAHA server using the WEBJS engine, with a session that is logged in (status `WORKING`).
   Videos need the Docker image `devlikeapro/waha:chrome`; the default image rejects them.
 - Optional: [ffmpeg](https://ffmpeg.org/) with `ffprobe`, both on the `PATH`, to shrink videos above 37.5 MB.
+- [`publisher-library`](../publisher-library/README.md), checked out next to this repository at `../publisher-library`
 - The private `statistics-api-supplier-library`, checked out at `../../Intern/statistics-api-supplier-library`
   relative to this repository. Without access to it, the tool cannot be installed.
 
@@ -35,7 +36,7 @@ start.bat submit
 
 | Command | What it does |
 |---|---|
-| `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them and marks videos that will be shrunk. `--caption "<text>"` adds a caption to the first file that is posted. |
+| `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them and marks videos that will be shrunk. `--caption "<text>"` adds a caption to the first file that is posted. Stops if a file was already posted earlier; `--again` posts it anyway. |
 | `listen` | Records likes and replies as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
 | `sync` | Updates the views of all posts from the last 24 hours once. |
 | `stats` | Prints views, likes and replies per post. Emoji-only replies are shown, others are only counted. |
@@ -47,6 +48,10 @@ events, so those sent while `listen` is not running can be lost. Views can be fe
 If posting fails, `publish` stops. Check on your phone whether the last file went online, then run the
 same command again: files recorded in the last 24 hours are skipped. Leave out `--caption` if the captioned file is
 already online.
+
+**Files that were posted before:** `publish` recognizes a file by its content, so renaming, moving or copying it makes no
+difference. While the earlier post is online, the file is skipped. After its 24 hours, `publish` names the file with the
+date of the earlier post and posts nothing. Add `--again` to post it once more, or use `--dry-run` to check first.
 
 Details: [docs/STATUS_PUBLISHING.md](docs/STATUS_PUBLISHING.md).
 
@@ -77,6 +82,7 @@ Details: [docs/STATISTICS_API.md](docs/STATISTICS_API.md).
   automatically if ffmpeg is installed and they are not longer than about 11 minutes. The original stays unchanged.
 - If the folder contains an unsupported file, or a too large one that cannot be shrunk, `publish` names it
   and posts nothing.
+- A file that was exported or compressed again counts as new, and posts made on the phone are not known to the tool.
 - The audience is whatever the status privacy setting on your phone allows.
 - WhatsApp does not report viewers who turned off read receipts.
 - WhatsApp sends replies as normal chat messages, so `listen` receives every incoming message. It stores only

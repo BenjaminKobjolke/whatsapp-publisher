@@ -1,8 +1,8 @@
 """Expected failures; the CLI turns them into exit code 1."""
 
+from publisher_library import AppError, PublishError
 
-class AppError(Exception):
-    """Base of all expected failures."""
+__all__ = ["AppError", "ConfigError", "PublishError", "SubmitError", "WahaError"]
 
 
 class ConfigError(AppError):
@@ -11,10 +11,6 @@ class ConfigError(AppError):
 
 class WahaError(AppError):
     """WAHA is unreachable, refused a request or sent an unusable answer."""
-
-
-class PublishError(AppError):
-    """Files could not be selected or posted."""
 
 
 class SubmitError(AppError):
