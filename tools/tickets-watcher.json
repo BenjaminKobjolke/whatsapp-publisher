@@ -35,6 +35,9 @@
   "analysis_code_quality_answered": true,
   "project_id": 12436,
   "analysis_command_states": {
+    "tools/fix_ruff_issues.bat": {
+      "code_quality": "green"
+    },
     "tools\\run_tests.bat": {
       "test": "green"
     },
