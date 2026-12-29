@@ -38,7 +38,7 @@ start.bat submit
 |---|---|
 | `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them and marks videos that will be shrunk. `--caption "<text>"` adds a caption to the first file that is posted. Stops if a file was already posted earlier; `--again` posts it anyway. |
 | `listen` | Records likes and replies as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
-| `sync` | Updates the views of all posts from the last 24 hours once. |
+| `sync` | Updates the views of all posts from the last 24 hours once, then submits to statistics-api if configured. |
 | `stats` | Prints views, likes and replies per post. Emoji-only replies are shown, others are only counted. |
 | `submit` | Sends the recorded views, likes and replies of the last 30 days to statistics-api once. |
 

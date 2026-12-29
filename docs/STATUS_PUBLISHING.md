@@ -9,7 +9,7 @@ overview, see the [README](../README.md).
 |---|---|---|---|
 | `publish <path>` | Until all files are posted | HTTP | `posts` |
 | `listen` | Until Ctrl-C | Websocket for likes and replies, HTTP for views | `views`, `reactions`, `replies` |
-| `sync` | Once | HTTP | `views` |
+| `sync` | Once, then submits if configured | HTTP | `views` |
 | `stats` | Once | Nothing, reads the database only | Nothing |
 | `submit` | Once | Nothing, sends the database content to statistics-api | Nothing |
 
@@ -17,7 +17,7 @@ overview, see the [README](../README.md).
 over the websocket, so those sent while `listen` is not running can be lost. Views can be requested at any
 time while the status is live. `listen` does so every 5 minutes, `sync` once.
 
-`submit` and the hourly submit of `listen` are described in [STATISTICS_API.md](STATISTICS_API.md).
+`submit` and the submits of `sync` and `listen` are described in [STATISTICS_API.md](STATISTICS_API.md).
 
 ## Publishing
 

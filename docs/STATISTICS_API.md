@@ -20,10 +20,11 @@ the tests only. One supplier (type `whatsapp`, one key) stands for one WhatsApp 
 | Command | Sends |
 |---|---|
 | `submit` | Once. Exit code 1 when it fails or when the settings are missing |
+| `sync` | Once after updating the views, even if some posts failed, but not if WAHA is down. Exit code 1 when a post or the submit fails |
 | `listen` | After its first view update, then every hour. A failure is logged as a warning and recording continues |
 
 There is no retry. The API updates existing rows, so the next run repairs a failed one. When both settings are
-empty, `listen` logs once that nothing will be submitted. When only one is set, every command stops with an error.
+empty, `sync` submits nothing and `listen` logs that once. When only one is set, every command stops with an error.
 
 The API accepts 60 submissions per hour per network address, shared with all other supplier tools.
 

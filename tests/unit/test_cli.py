@@ -2,19 +2,20 @@ import hashlib
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from publisher_library import format_local_time
-from statistics_api_supplier.testing import api_stub
+from statistics_api_supplier.testing import RecordedRequest, api_stub
 
 from tests.helpers import make_files, make_post
 from whatsapp_publisher.cli import main
 from whatsapp_publisher.collector import Collector
 from whatsapp_publisher.errors import WahaError
-from whatsapp_publisher.models import Reply, SyncResult
+from whatsapp_publisher.models import Reply, SyncResult, View
 from whatsapp_publisher.store import StatusStore
 from whatsapp_publisher.waha_client import WahaClient
 
@@ -22,6 +23,17 @@ from whatsapp_publisher.waha_client import WahaClient
 @pytest.fixture(autouse=True)
 def env(set_env: Callable[[str], Path]) -> Path:
     return set_env("http://waha.test")
+
+
+@contextmanager
+def statistics_api(
+    monkeypatch: pytest.MonkeyPatch, status: int, body: dict[str, object]
+) -> Iterator[list[RecordedRequest]]:
+    """Configure the CLI for a stub of the statistics API and yield the requests it receives."""
+    with api_stub(status, body) as (url, requests):
+        monkeypatch.setenv("WAP_STATISTICS_API_KEY", "supplier-secret")
+        monkeypatch.setenv("WAP_STATISTICS_API_URL", url)
+        yield requests
 
 
 def test_import_has_no_side_effects() -> None:
@@ -115,14 +127,47 @@ def test_sync_exit_code(outcome: object, code: int) -> None:
         assert main(["sync"]) == code
 
 
+@pytest.mark.parametrize(
+    ("second", "status", "code"),
+    [
+        ([], 201, 0),
+        (WahaError("x"), 201, 1),  # one post failed, the other one is submitted
+        ([], 401, 1),
+    ],
+)
+def test_sync_submits_the_updated_views(
+    second: object, status: int, code: int, env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = int(time.time())
+    with StatusStore(env) as store:
+        for message_id in ("AAA", "BBB"):
+            store.add_post(make_post(message_id, posted_at=now))
+    with (
+        statistics_api(monkeypatch, status, {"stored": True}) as requests,
+        patch.object(WahaClient, "require_working"),
+        patch.object(WahaClient, "get_views", side_effect=[[View("AAA", "1", now)], second]),
+    ):
+        assert main(["sync"]) == code
+    assert [request.body["posts"][0]["views"] for request in requests] == [1]
+    with StatusStore(env) as store:
+        assert store.stats()[0].views == 1
+
+
+def test_sync_submits_nothing_when_waha_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    with (
+        statistics_api(monkeypatch, 201, {"stored": True}) as requests,
+        patch.object(WahaClient, "require_working", side_effect=WahaError("x")),
+    ):
+        assert main(["sync"]) == 1
+    assert requests == []
+
+
 def test_submit_sends_the_stored_posts(
     env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with StatusStore(env) as store:
         store.add_post(make_post(posted_at=int(time.time())))
-    monkeypatch.setenv("WAP_STATISTICS_API_KEY", "supplier-secret")
-    with api_stub(201, {"stored": True}) as (url, requests):
-        monkeypatch.setenv("WAP_STATISTICS_API_URL", url)
+    with statistics_api(monkeypatch, 201, {"stored": True}) as requests:
         assert main(["submit"]) == 0
     assert requests[0].body["posts"][0]["file_name"] == "01.jpg"
     assert "1 posts" in capsys.readouterr().out
@@ -136,9 +181,7 @@ def test_submit_without_settings_exits_1(capsys: pytest.CaptureFixture[str]) -> 
 def test_refused_submit_exits_1_without_showing_the_key(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("WAP_STATISTICS_API_KEY", "supplier-secret")
-    with api_stub(401, {"error": True, "message": "Unknown key"}) as (url, _):
-        monkeypatch.setenv("WAP_STATISTICS_API_URL", url)
+    with statistics_api(monkeypatch, 401, {"error": True, "message": "Unknown key"}):
         assert main(["submit"]) == 1
     output = capsys.readouterr()
     assert "Unknown key" in output.err and "supplier-secret" not in output.out + output.err

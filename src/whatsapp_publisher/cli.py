@@ -40,7 +40,7 @@ def create_argument_parser() -> argparse.ArgumentParser:
     publish.add_argument("--dry-run", action="store_true", help="list the files without posting them")
     publish.add_argument("--caption", help="text shown with the first file that is posted")
     publish.add_argument("--again", action="store_true", help="post files even if they were posted before and expired")
-    commands.add_parser("sync", help="fetch the views of all live posts once")
+    commands.add_parser("sync", help="fetch the views of all live posts and submit once")
     commands.add_parser("listen", help="record likes, replies and views until Ctrl-C; submit hourly")
     commands.add_parser("submit", help="send the recorded views, likes and replies to the statistics API once")
     commands.add_parser("stats", help="print views, likes and replies per post")
@@ -103,7 +103,10 @@ def _run(args: argparse.Namespace, settings: Settings) -> int:
             return _submit(submitter)
         collector = Collector(client, store, settings, submitter)
         if args.command == "sync":
-            return _sync(collector)
+            exit_code = _sync(collector)
+            if submitter:
+                _submit(submitter)
+            return exit_code
         try:
             collector.listen()
         except KeyboardInterrupt:
