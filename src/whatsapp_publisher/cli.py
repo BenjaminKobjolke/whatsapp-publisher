@@ -39,7 +39,11 @@ def create_argument_parser() -> argparse.ArgumentParser:
     publish = commands.add_parser("publish", help="post one image or video, or all of a folder in filename order")
     publish.add_argument("path", type=Path, help="file or folder")
     publish.add_argument("--dry-run", action="store_true", help="list the files without posting them")
-    publish.add_argument("--caption", help="text shown with the first file that is posted")
+    publish.add_argument(
+        "--caption",
+        help="text shown with the first file that is posted; a file such as beach.whatsapp.txt "
+        "next to beach.jpg replaces it",
+    )
     publish.add_argument("--again", action="store_true", help="post files even if they were posted before and expired")
     commands.add_parser("sync", help="fetch the views of all live posts and submit once")
     commands.add_parser("listen", help="record likes, replies and views until Ctrl-C; submit hourly")
@@ -54,7 +58,10 @@ def _publish(publisher: Publisher, path: Path, dry_run: bool, caption: str | Non
         if file.already_posted:
             print(f"skip  {file.path.name}")
         elif dry_run:
-            print(format_preview(file.path.name, file.expired_post_at, file.needs_shrinking, again=again))
+            preview = format_preview(
+                file.path.name, file.expired_post_at, file.needs_shrinking, again=again, caption=file.caption or ""
+            )
+            print(preview)
     if not dry_run:
         with closing(publisher.publish(selection, caption, again=again)) as posts:
             for post in posts:

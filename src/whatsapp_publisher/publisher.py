@@ -16,13 +16,20 @@ from publisher_library import (
     is_available,
     is_video,
     list_media,
+    read_caption,
     reject_repeats,
     report_progress,
     shrink_video,
 )
 
 from whatsapp_publisher.app_logger import AppLogger
-from whatsapp_publisher.constants import MAX_FILE_BYTES, MAX_VIDEO_SHORT_SIDE_PX, STATUS_LIFETIME_SECONDS
+from whatsapp_publisher.constants import (
+    CAPTION_SUFFIX,
+    IGNORED_SUFFIXES,
+    MAX_FILE_BYTES,
+    MAX_VIDEO_SHORT_SIDE_PX,
+    STATUS_LIFETIME_SECONDS,
+)
 from whatsapp_publisher.errors import PublicationBusyError, PublishError, WahaError
 from whatsapp_publisher.models import Post, PublicationMembership, SelectedFile
 from whatsapp_publisher.store import StatusStore
@@ -38,6 +45,11 @@ def _needs_shrinking(path: Path) -> bool:
     return False
 
 
+def _check_file(path: Path) -> tuple[bool, str | None]:
+    """Return whether the file needs shrinking, and its own caption."""
+    return _needs_shrinking(path), read_caption(path, (CAPTION_SUFFIX,))
+
+
 class Publisher:
     def __init__(self, client: WahaClient, store: StatusStore, session: str) -> None:
         self._client = client
@@ -46,15 +58,15 @@ class Publisher:
 
     def select(self, source: Path) -> list[SelectedFile]:
         """List the file, or the files of the folder in posting order, and mark those that were already posted."""
-        needs_shrinking = check_files(list_media(source), _needs_shrinking)
+        checked = check_files(list_media(source, IGNORED_SUFFIXES), _check_file)
         last_posted = self._store.last_posted(self._session)
         live_after = int(time.time()) - STATUS_LIFETIME_SECONDS
         seen: set[str] = set()
         selection = []
-        for path, oversized in needs_shrinking.items():
+        for path, (oversized, caption) in checked.items():
             sha256 = hash_file(path)
             already_posted, expired_post_at = check_repeat(sha256, seen, last_posted.get(sha256), live_after)
-            selection.append(SelectedFile(path, sha256, already_posted, oversized, expired_post_at))
+            selection.append(SelectedFile(path, sha256, already_posted, oversized, expired_post_at, caption))
         return selection
 
     def publish(
@@ -63,7 +75,7 @@ class Publisher:
         """Post each new file and yield it once recorded; stop at the first failure to keep the order.
 
         Videos are shrunk before the first post, so that a failed conversion posts nothing.
-        Only the first new file gets the caption.
+        Only the first new file gets the caption. A file with a caption file gets that text instead.
         A file whose earlier post has expired is an error without again, before anything is posted.
         For a multi-file action, each recorded send has a position and the lock stays held until the iterator closes.
         """
@@ -89,9 +101,10 @@ class Publisher:
                     raise PublishError(str(error)) from error
                 publication_id = uuid4().hex
             for position, file in enumerate(files, start=1):
+                text = caption if file.caption is None else file.caption
                 try:
                     with report_progress(AppLogger.info, "Sending to WAHA", file=file.path.name):
-                        message_id = self._client.post_media(shrunk.get(file.path, file.path), caption=caption)
+                        message_id = self._client.post_media(shrunk.get(file.path, file.path), caption=text)
                 except WahaError as error:
                     raise PublishError(
                         f"Stopped at {file.path.name}: {error}. The file may be online anyway, "

@@ -9,6 +9,7 @@ from publisher_library import shrink_video
 
 from whatsapp_publisher.constants import ENV_STATISTICS_API_KEY, ENV_STATISTICS_API_URL, ENV_STATISTICS_SERIES
 from whatsapp_publisher.store import StatusStore
+from whatsapp_publisher.waha_client import WahaClient
 
 
 @pytest.fixture
@@ -20,6 +21,14 @@ def db_path(tmp_path: Path) -> Path:
 def store(db_path: Path) -> Iterator[StatusStore]:
     with StatusStore(db_path) as opened:
         yield opened
+
+
+@pytest.fixture
+def client() -> MagicMock:
+    """Return a WAHA client that posts nothing and answers with an ID made of the file name."""
+    mock = MagicMock(spec=WahaClient)
+    mock.post_media.side_effect = lambda path, **_: f"ID-{path.name}"
+    return mock
 
 
 @pytest.fixture

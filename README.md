@@ -36,7 +36,7 @@ start.bat submit
 
 | Command | What it does |
 |---|---|
-| `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them and marks videos that will be shrunk. `--caption "<text>"` adds a caption to the first file that is posted. Stops if a file was already posted earlier; `--again` posts it anyway. |
+| `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them and marks videos that will be shrunk. `--caption "<text>"` adds a caption to the first file that is posted, see [Captions](#captions). Stops if a file was already posted earlier; `--again` posts it anyway. |
 | `listen` | Records likes and replies as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
 | `sync` | Updates the views of all posts from the last 24 hours once, then submits to statistics-api if configured. |
 | `stats` | Prints views, likes and replies per post. Emoji-only replies are shown, others are only counted. |
@@ -52,6 +52,12 @@ already online.
 **Files that were posted before:** `publish` recognizes a file by its content, so renaming, moving or copying it makes no
 difference. While the earlier post is online, the file is skipped. After its 24 hours, `publish` names the file with the
 date of the earlier post and posts nothing. Add `--again` to post it once more, or use `--dry-run` to check first.
+
+### Captions
+
+A UTF-8 text file next to a file, such as `beach.whatsapp.txt` for `beach.jpg`, is the caption of that file and replaces the text
+of `--caption`. A plain `beach.txt` is not read, because it can be the text for another platform. `--dry-run` shows the
+start of each caption file.
 
 Details: [docs/STATUS_PUBLISHING.md](docs/STATUS_PUBLISHING.md).
 

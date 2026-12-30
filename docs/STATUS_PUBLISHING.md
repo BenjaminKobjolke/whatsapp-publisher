@@ -22,8 +22,9 @@ time while the status is live. `listen` does so every 5 minutes, `sync` once.
 ## Publishing
 
 1. Take the given file, or list the files of the given folder, sorted by filename. In a folder,
-   subfolders, names starting with `.`, `Thumbs.db` and `desktop.ini` are ignored.
-2. Stop if any file is not jpg, jpeg, png or mp4, or is larger than 37.5 MB. The error names all of them.
+   subfolders, `.txt` files, names starting with `.`, `Thumbs.db` and `desktop.ini` are ignored.
+2. Stop if any file is not jpg, jpeg, png or mp4, is larger than 37.5 MB or has a caption file that is not UTF-8. The error
+   names all of them.
    Larger mp4 files are accepted if `ffmpeg` and `ffprobe` are on the `PATH`.
 3. Compare the SHA-256 hash of each file with all posts of the session. Skip a file that was posted in the last
    24 hours or that equals an earlier file in the folder. Stop if a file was posted longer ago, unless `--again` is given.
@@ -58,12 +59,19 @@ The hash depends only on the content, not on the name or folder. The most recent
 
 ### Captions
 
-`--caption "<text>"` adds a caption to the first file that the run posts, image or video. Later files get none, and
-files skipped in step 3 do not count. An empty text sends no caption.
+For each file that the run posts, image or video:
+
+1. If a caption file exists, such as `beach.whatsapp.txt` for `beach.jpg`, its text is the caption. An empty file means no
+   caption.
+2. Otherwise the first posted file gets the text of `--caption "<text>"`, and later files get none. Files skipped in step 3
+   do not count. An empty text sends no caption.
+
+If the first posted file has a caption file, the text of `--caption` is not used at all. A plain `beach.txt` is not read,
+because it can be the text for another platform: Instagram Publisher reads `beach.instagram.txt` or `beach.txt`.
 
 - After an error, leave out `--caption` if the captioned file is already online. Otherwise the next file
   gets the caption too.
-- `--dry-run` does not show the caption, and the database does not store it.
+- `--dry-run` shows the start of each caption file, but not the text of `--caption`. The database stores neither.
 - The `caption` field is taken from the WAHA API schema. It has not been confirmed with a real post yet.
 
 ### Progress

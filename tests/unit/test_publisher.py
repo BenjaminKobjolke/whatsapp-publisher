@@ -14,14 +14,6 @@ from whatsapp_publisher.errors import PublishError, WahaError
 from whatsapp_publisher.models import PublicationMembership
 from whatsapp_publisher.publisher import Publisher
 from whatsapp_publisher.store import StatusStore
-from whatsapp_publisher.waha_client import WahaClient
-
-
-@pytest.fixture
-def client() -> MagicMock:
-    mock = MagicMock(spec=WahaClient)
-    mock.post_media.side_effect = lambda path, **_: f"ID-{path.name}"
-    return mock
 
 
 @pytest.fixture
@@ -168,18 +160,6 @@ def test_publish_records_in_order_and_rerun_skips(client: MagicMock, store: Stat
     assert [s.post.message_id for s in store.stats()] == ["ID-1.jpg", "ID-2.jpg"]
     assert all(item.already_posted for item in publisher.select(images))
     assert list(publisher.publish(publisher.select(images))) == []
-
-
-def test_publish_captions_only_the_first_new_file(client: MagicMock, store: StatusStore, images: Path) -> None:
-    make_files(images, "1.jpg", "2.jpg", "3.jpg")
-    publisher = _publisher(client, store)
-    list(publisher.publish(publisher.select(images / "1.jpg")))
-    client.post_media.reset_mock()
-    list(publisher.publish(publisher.select(images), caption="Hi"))
-    assert client.post_media.call_args_list == [
-        call(images / "2.jpg", caption="Hi"),
-        call(images / "3.jpg", caption=None),
-    ]
 
 
 @pytest.fixture

@@ -12,6 +12,10 @@ EVENT_MESSAGE = "message"  # incoming only, unlike message.any
 # WAHA accepts the socket first and then closes it with this code when the API key is wrong.
 WS_POLICY_VIOLATION = 1008
 
+# A plain .txt is not read: it can be the text for another platform.
+CAPTION_SUFFIX = ".whatsapp.txt"
+IGNORED_SUFFIXES = {".txt"}
+
 # WAHA accepts 50 MB of JSON. 4 KB are kept for the fields around the data; base64 turns 3 bytes into 4.
 MAX_FILE_BYTES = (50 * 1024 * 1024 - 4096) // 4 * 3
 # Larger videos are shrunk to this size and quality.

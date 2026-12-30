@@ -64,6 +64,15 @@ def test_dry_run_marks_videos_to_shrink_without_converting(
     assert capsys.readouterr().out.splitlines() == ["post  1.jpg", "post  2.mp4  (will be shrunk)", "skip  3.mp4"]
 
 
+def test_dry_run_shows_the_caption_files(images: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    make_files(images, "1.jpg", "2.mp4")
+    (images / "2.whatsapp.txt").write_text("Erste Zeile\nzweite", encoding="utf-8")
+    with patch.object(WahaClient, "post_media") as post_media:
+        assert main(["publish", str(images), "--dry-run"]) == 0
+    post_media.assert_not_called()
+    assert capsys.readouterr().out.splitlines() == ["post  1.jpg", "post  2.mp4  Erste Zeile zweite"]
+
+
 def test_expired_file_needs_again(env: Path, images: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (images / "renamed.jpg").write_bytes(b"old")
     with StatusStore(env) as store:

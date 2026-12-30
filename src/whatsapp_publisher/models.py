@@ -66,6 +66,7 @@ class SelectedFile:
     already_posted: bool
     needs_shrinking: bool
     expired_post_at: int | None = None  # set when the file was posted before, but is no longer online
+    caption: str | None = None  # of its caption file, None without one
 
 
 @dataclass(frozen=True)
