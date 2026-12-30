@@ -23,8 +23,9 @@ the tests only. One supplier (type `whatsapp`, one key) stands for one WhatsApp 
 | `sync` | Once after updating the views, even if some posts failed, but not if WAHA is down. Exit code 1 when a post or the submit fails |
 | `listen` | After its first view update, then every hour. A failure is logged as a warning and recording continues |
 
-There is no retry. The API updates existing rows, so the next run repairs a failed one. When both settings are
-empty, `sync` submits nothing and `listen` logs that once. When only one is set, every command stops with an error.
+There is no immediate retry. The API updates existing rows, so the next run can repair a failed one. When the API
+URL and supplier key are both empty, `sync` submits nothing and `listen` logs that once. When only one is set, every
+command stops with an error.
 
 The API accepts 60 submissions per hour per network address, shared with all other supplier tools.
 
@@ -39,7 +40,9 @@ The API accepts 60 submissions per hour per network address, shared with all oth
 | `daily` | `date`, `views`, `likes`, `replies` |
 
 - A run covers the last 30 UTC days, today included, and only the session in `WAHA_SESSION`.
-- Posts are chosen by posting time. `daily` counts a view, like or reply on the UTC day it was given.
+- Legacy reports select posts by posting time. Enabled reports can also include older members of a qualifying series
+  and their views by UTC date. See [WhatsApp series](../README.md#whatsapp-series).
+- `daily` counts a view, like or reply on the UTC day it was given.
 - Days without views, likes or replies are sent as zeros, from the first post on. This lets a withdrawn like lower a
   day that was already sent.
 - `likes` counts people, whatever the emoji.

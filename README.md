@@ -59,22 +59,43 @@ Details: [docs/STATUS_PUBLISHING.md](docs/STATUS_PUBLISHING.md).
 
 1. In `statistics-api`, create a supplier. The key is printed once:
    `tools\create_supplier.bat whatsapp "<name>" --all`
-2. Enter both values in `.env` and restart `listen`:
+2. Set the API URL and supplier key in `.env`, then restart `listen`.
 
 | Variable | Meaning |
 |---|---|
 | `WAP_STATISTICS_API_URL` | Base URL of statistics-api, for example `http://localhost/statistics-api` |
 | `WAP_STATISTICS_API_KEY` | Supplier key of type `whatsapp`. Never commit it. |
+| `WAP_STATISTICS_SERIES` | `0`, blank or unset sends legacy reports. `1` adds series data to `submit`, `sync` and `listen`. |
 
-Leave both empty to switch submitting off. Use one supplier per WhatsApp session.
+Leave the API URL and supplier key empty to switch submitting off. Use one supplier per WhatsApp session.
 
 Sent per post: message ID, file name, **complete file path**, posting time, views, likes and number of replies. Everyone who may
-see the supplier in the dashboard can read the path. Viewer IDs, phone numbers and reply texts are never sent.
+see the supplier in the dashboard can read the path. Viewer IDs, sender IDs, phone numbers and reply texts are never sent.
 
 While `listen` cannot read from WAHA, it reports that to statistics-api once per hour. The dashboard shows it until
 the tool submits again without a failure.
 
 Details: [docs/STATISTICS_API.md](docs/STATISTICS_API.md).
+
+### WhatsApp series
+
+When one `publish` command has multiple eligible files, the Publisher records each success locally with a shared ID
+and its send position, even while series reporting is off. Skipped files, dry runs and failed sends add no parts.
+Every multi-file attempt gets a fresh ID, including retries of remaining files and reposts with `--again`.
+Single successes and older posts without recorded membership appear individually.
+
+An enabled report includes every part of a series if any part was posted in the last 30 UTC days (today included)
+or received a view during the submitted days. Each part carries its view count by UTC viewing day, with omitted
+days counting as zero. The report still sends raw daily totals across all messages and each post's lifetime counters.
+The Statistics API calculates series averages.
+
+The publication lock lets view and reply collection continue while files are sent. If an enabled report cannot acquire
+the lock while a batch is sending, it skips the upload. `submit` and `sync` exit with code 1 and can be run again
+after the publication finishes. `listen` keeps recording and attempts its next upload at the next hourly slot.
+
+Enable the switch only after the Statistics API at your configured URL supports the WhatsApp series upload from
+#22174. Set `WAP_STATISTICS_SERIES=1` in the `.env` of every Publisher that sends to that supplier, then restart
+their listeners together. A later legacy upload for the same supplier can restore raw daily views in the dashboard.
 
 ## Limits
 

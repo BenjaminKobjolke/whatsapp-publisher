@@ -1,9 +1,145 @@
+import sqlite3
+from contextlib import closing
 from pathlib import Path
+from uuid import uuid4
+
+import pytest
 
 from tests.helpers import NOW, make_post
 from whatsapp_publisher.constants import STATUS_LIFETIME_SECONDS
-from whatsapp_publisher.models import Reaction, Reply, RunDay, View
+from whatsapp_publisher.models import PostStats, PublicationMembership, Reaction, Reply, RunDay, View
 from whatsapp_publisher.store import StatusStore
+
+
+@pytest.fixture
+def legacy_db(tmp_path: Path) -> Path:
+    """Create a database using the schema shipped before publication tracking."""
+    path = tmp_path / "legacy.sqlite3"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(
+            """
+            CREATE TABLE posts (
+                message_id TEXT PRIMARY KEY,
+                session TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                posted_at INTEGER NOT NULL
+            );
+            CREATE TABLE views (
+                message_id TEXT NOT NULL REFERENCES posts(message_id),
+                viewer TEXT NOT NULL,
+                viewed_at INTEGER NOT NULL,
+                PRIMARY KEY (message_id, viewer)
+            );
+            CREATE TABLE reactions (
+                message_id TEXT NOT NULL REFERENCES posts(message_id),
+                sender TEXT NOT NULL,
+                emoji TEXT NOT NULL,
+                reacted_at INTEGER NOT NULL,
+                PRIMARY KEY (message_id, sender)
+            );
+            CREATE TABLE replies (
+                message_id TEXT NOT NULL REFERENCES posts(message_id),
+                reply_id TEXT NOT NULL,
+                sender TEXT NOT NULL,
+                text TEXT NOT NULL,
+                replied_at INTEGER NOT NULL,
+                PRIMARY KEY (message_id, reply_id)
+            );
+            """
+        )
+        post = make_post()
+        with db:
+            db.execute(
+                "INSERT INTO posts VALUES (?, ?, ?, ?, ?)",
+                (post.message_id, post.session, post.file_path, post.sha256, post.posted_at),
+            )
+            db.execute("INSERT INTO views VALUES (?, ?, ?)", (post.message_id, "viewer", NOW))
+            db.execute("INSERT INTO reactions VALUES (?, ?, ?, ?)", (post.message_id, "sender", "💚", NOW))
+            db.execute("INSERT INTO replies VALUES (?, ?, ?, ?, ?)", (post.message_id, "R1", "sender", "Hello", NOW))
+    return path
+
+
+def test_legacy_database_can_be_opened_twice_with_engagement_intact(legacy_db: Path) -> None:
+    for _ in range(2):
+        with StatusStore(legacy_db) as store:
+            assert store.live_posts("test", NOW) == [make_post()]
+            assert store.stats("test") == [PostStats(make_post(), 1, ("💚",), ("Hello",))]
+            assert store.daily_counts("test", NOW) == [RunDay("2027-01-15", 1, 1, 1)]
+
+
+def test_legacy_database_gets_empty_membership_table(legacy_db: Path) -> None:
+    with StatusStore(legacy_db) as store:
+        store.add_post(make_post("UNMARKED"))
+    with closing(sqlite3.connect(legacy_db)) as db:
+        assert db.execute("SELECT COUNT(*) FROM publication_membership").fetchone() == (0,)
+
+
+@pytest.mark.parametrize(
+    ("message_id", "position", "constraint"),
+    [("MISSING", 1, "FOREIGN KEY"), ("AAA", 1.5, "CHECK"), ("AAA", "invalid", "CHECK")],
+)
+def test_membership_table_requires_an_existing_post_and_integer_position(
+    legacy_db: Path, message_id: str, position: int | float | str, constraint: str
+) -> None:
+    with StatusStore(legacy_db), closing(sqlite3.connect(legacy_db)) as db:
+        db.execute("PRAGMA foreign_keys = ON")
+        with pytest.raises(sqlite3.IntegrityError, match=constraint), db:
+            db.execute(
+                "INSERT INTO publication_membership (message_id, publication_id, position) VALUES (?, ?, ?)",
+                (message_id, uuid4().hex, position),
+            )
+
+
+@pytest.mark.parametrize("position", [0, -1])
+def test_invalid_publication_position_rolls_back_post(store: StatusStore, position: int) -> None:
+    member = PublicationMembership(uuid4().hex, position)
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        store.add_post(make_post(), membership=member)
+    assert store.stats() == []
+
+
+def test_duplicate_publication_position_rolls_back_post_and_allows_retry(legacy_db: Path) -> None:
+    publication_id = uuid4().hex
+    with StatusStore(legacy_db) as store:
+        store.add_post(make_post("FIRST"), membership=PublicationMembership(publication_id, 1))
+        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+            store.add_post(make_post("SECOND"), membership=PublicationMembership(publication_id, 1))
+        assert store.live_posts("test", NOW) == [make_post(), make_post("FIRST")]
+        store.add_post(make_post("SECOND"), membership=PublicationMembership(publication_id, 2))
+    with closing(sqlite3.connect(legacy_db)) as db:
+        members = db.execute(
+            "SELECT message_id, publication_id, position FROM publication_membership ORDER BY position"
+        ).fetchall()
+    assert members == [("FIRST", publication_id, 1), ("SECOND", publication_id, 2)]
+
+
+def test_reopening_keeps_committed_membership_and_engagement_per_session(tmp_path: Path) -> None:
+    path = tmp_path / "members.sqlite3"
+    publication_id = uuid4().hex
+    other_publication_id = uuid4().hex
+    with StatusStore(path) as store:
+        store.add_post(make_post("FIRST"), membership=PublicationMembership(publication_id, 1))
+        store.add_post(make_post("SECOND"), membership=PublicationMembership(publication_id, 2))
+        store.add_post(
+            make_post("OTHER", session="other"), membership=PublicationMembership(other_publication_id, 1)
+        )
+        store.save_views([View("FIRST", "same-viewer", NOW), View("OTHER", "same-viewer", NOW)])
+    with StatusStore(path) as store:
+        assert store.live_posts("test", NOW) == [make_post("FIRST"), make_post("SECOND")]
+        assert store.live_posts("other", NOW) == [make_post("OTHER", session="other")]
+        assert store.daily_counts("test", NOW) == [RunDay("2027-01-15", 1, 0, 0)]
+        assert store.daily_counts("other", NOW) == [RunDay("2027-01-15", 1, 0, 0)]
+    with closing(sqlite3.connect(path)) as db:
+        members = db.execute(
+            "SELECT session, message_id, publication_id, position FROM publication_membership "
+            "JOIN posts USING (message_id) ORDER BY session, position"
+        ).fetchall()
+    assert members == [
+        ("other", "OTHER", other_publication_id, 1),
+        ("test", "FIRST", publication_id, 1),
+        ("test", "SECOND", publication_id, 2),
+    ]
 
 
 def test_live_posts_cutoff_and_session(store: StatusStore) -> None:

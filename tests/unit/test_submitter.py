@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from http.client import BadStatusLine
 from unittest.mock import patch
@@ -30,7 +31,23 @@ def test_run_carries_the_posts_without_any_viewer(store: StatusStore) -> None:
     assert (post.message_id, post.file_name, post.file_path) == ("AAA", "01.jpg", "01.jpg")
     assert (post.posted_at, post.views, post.likes, post.replies) == ("2026-12-22T19:30:00+00:00", 1, 1, 1)
     assert run.daily == [RunDay("2026-12-22", 1, 1, 1)]
-    assert "49123" not in run.to_json() and "private" not in run.to_json()
+    assert run.to_json() == json.dumps(
+        {
+            "fetched_at": FETCHED_AT,
+            "posts": [
+                {
+                    "message_id": "AAA",
+                    "file_name": "01.jpg",
+                    "file_path": "01.jpg",
+                    "posted_at": "2026-12-22T19:30:00+00:00",
+                    "views": 1,
+                    "likes": 1,
+                    "replies": 1,
+                }
+            ],
+            "daily": [{"date": "2026-12-22", "views": 1, "likes": 1, "replies": 1}],
+        }
+    )
 
 
 def test_days_are_zero_filled_from_the_first_post(store: StatusStore) -> None:
@@ -57,6 +74,9 @@ def test_missing_replies_are_unknown_before_they_were_recorded_and_zero_after(st
     run = build_run(store, "test", "2026-12-25T10:00:00+00:00")
     assert [post.replies for post in run.posts] == [None, 0]
     assert [day.replies for day in run.daily] == [None, 0]
+    payload = json.loads(run.to_json())
+    assert [post["replies"] for post in payload["posts"]] == [None, 0]
+    assert [day["replies"] for day in payload["daily"]] == [None, 0]
 
 
 def test_window_is_the_last_30_utc_days(store: StatusStore) -> None:

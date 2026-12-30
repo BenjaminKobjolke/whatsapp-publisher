@@ -20,6 +20,14 @@ class Post:
 
 
 @dataclass(frozen=True)
+class PublicationMembership:
+    """The publication and send position associated with a recorded post."""
+
+    publication_id: str
+    position: int
+
+
+@dataclass(frozen=True)
 class View:
     message_id: str
     viewer: str
@@ -79,6 +87,29 @@ class RunPost:
 
 
 @dataclass(frozen=True)
+class PartViews:
+    """The aggregate views of one part on one UTC viewing day."""
+
+    date: str
+    views: int
+
+
+@dataclass(frozen=True)
+class RunSeries:
+    id: str
+    position: int
+    size: int
+    daily: tuple[PartViews, ...]
+
+
+@dataclass(frozen=True)
+class SeriesRunPost(RunPost):
+    """A submitted post with the series information required for a marked part."""
+
+    series: RunSeries
+
+
+@dataclass(frozen=True)
 class RunDay:
     date: str
     views: int
@@ -88,7 +119,7 @@ class RunDay:
 
 @dataclass(frozen=True)
 class WhatsappRun:
-    """Body of POST /api/v1/whatsapp/runs; the field names of these three classes are the wire format."""
+    """Body of POST /api/v1/whatsapp/runs; the dataclass fields define the wire format."""
 
     fetched_at: str
     posts: list[RunPost]

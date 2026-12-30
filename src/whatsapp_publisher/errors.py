@@ -2,11 +2,15 @@
 
 from publisher_library import AppError, PublishError
 
-__all__ = ["AppError", "ConfigError", "PublishError", "SubmitError", "WahaError"]
+__all__ = ["AppError", "ConfigError", "PublicationBusyError", "PublishError", "SubmitError", "WahaError"]
 
 
 class ConfigError(AppError):
     """A setting is missing or invalid."""
+
+
+class PublicationBusyError(AppError):
+    """Another operation holds the publication lock."""
 
 
 class WahaError(AppError):

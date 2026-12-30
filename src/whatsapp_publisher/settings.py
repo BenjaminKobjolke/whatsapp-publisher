@@ -6,7 +6,7 @@ from pathlib import Path
 
 from statistics_api_supplier import SupplierConfig
 
-from whatsapp_publisher.constants import ENV_STATISTICS_API_KEY, ENV_STATISTICS_API_URL
+from whatsapp_publisher.constants import ENV_STATISTICS_API_KEY, ENV_STATISTICS_API_URL, ENV_STATISTICS_SERIES
 from whatsapp_publisher.errors import ConfigError
 
 DEFAULT_LOG_LEVEL = "INFO"
@@ -21,6 +21,7 @@ class Settings:
     db_path: Path
     log_level: str = DEFAULT_LOG_LEVEL
     statistics_api: SupplierConfig | None = None  # None: nothing is submitted
+    statistics_series_enabled: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -43,6 +44,9 @@ class Settings:
         statistics_api = None
         if any(env.get(key, "").strip() for key in (ENV_STATISTICS_API_URL, ENV_STATISTICS_API_KEY)):
             statistics_api = SupplierConfig(required_url(ENV_STATISTICS_API_URL), required(ENV_STATISTICS_API_KEY))
+        series = env.get(ENV_STATISTICS_SERIES, "").strip()
+        if series not in ("", "0", "1"):
+            raise ConfigError(f"{ENV_STATISTICS_SERIES} must be 0 or 1")
         return cls(
             url,
             required("WAHA_API_KEY"),
@@ -50,6 +54,7 @@ class Settings:
             Path(required("DB_PATH")),
             log_level,
             statistics_api,
+            statistics_series_enabled=series == "1",
         )
 
     @property

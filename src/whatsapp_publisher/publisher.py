@@ -2,8 +2,10 @@
 
 import tempfile
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable
+from contextlib import ExitStack
 from pathlib import Path
+from uuid import uuid4
 
 from publisher_library import (
     check_files,
@@ -21,8 +23,8 @@ from publisher_library import (
 
 from whatsapp_publisher.app_logger import AppLogger
 from whatsapp_publisher.constants import MAX_FILE_BYTES, MAX_VIDEO_SHORT_SIDE_PX, STATUS_LIFETIME_SECONDS
-from whatsapp_publisher.errors import PublishError, WahaError
-from whatsapp_publisher.models import Post, SelectedFile
+from whatsapp_publisher.errors import PublicationBusyError, PublishError, WahaError
+from whatsapp_publisher.models import Post, PublicationMembership, SelectedFile
 from whatsapp_publisher.store import StatusStore
 from whatsapp_publisher.waha_client import WahaClient
 
@@ -57,18 +59,19 @@ class Publisher:
 
     def publish(
         self, selection: Iterable[SelectedFile], caption: str | None = None, *, again: bool = False
-    ) -> Iterator[Post]:
+    ) -> Generator[Post, None, None]:
         """Post each new file and yield it once recorded; stop at the first failure to keep the order.
 
         Videos are shrunk before the first post, so that a failed conversion posts nothing.
         Only the first new file gets the caption.
         A file whose earlier post has expired is an error without again, before anything is posted.
+        For a multi-file action, each recorded send has a position and the lock stays held until the iterator closes.
         """
         files = [file for file in selection if not file.already_posted]
         if not again:
             reject_repeats((file.path.name, file.expired_post_at) for file in files)
         self._client.require_working()
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as publication:
             shrunk = {file.path: Path(folder, file.path.name) for file in files if file.needs_shrinking}
             for source, target in shrunk.items():
                 shrink_video(
@@ -78,7 +81,14 @@ class Publisher:
                     max_short_side_px=MAX_VIDEO_SHORT_SIDE_PX,
                     log=AppLogger.info,
                 )
-            for file in files:
+            publication_id = None
+            if len(files) > 1:
+                try:
+                    publication.enter_context(self._store.publication_lock())
+                except PublicationBusyError as error:
+                    raise PublishError(str(error)) from error
+                publication_id = uuid4().hex
+            for position, file in enumerate(files, start=1):
                 try:
                     with report_progress(AppLogger.info, "Sending to WAHA", file=file.path.name):
                         message_id = self._client.post_media(shrunk.get(file.path, file.path), caption=caption)
@@ -89,5 +99,6 @@ class Publisher:
                     ) from error
                 caption = None
                 post = Post(message_id, self._session, str(file.path.resolve()), file.sha256, int(time.time()))
-                self._store.add_post(post)
+                membership = PublicationMembership(publication_id, position) if publication_id is not None else None
+                self._store.add_post(post, membership=membership)
                 yield post

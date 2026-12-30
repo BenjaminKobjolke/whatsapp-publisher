@@ -1,9 +1,16 @@
 """Builders shared by the unit and integration tests."""
 
 import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
-from whatsapp_publisher.models import Post
+import pytest
+from statistics_api_supplier.testing import RecordedRequest, api_stub
+
+from whatsapp_publisher.constants import ENV_STATISTICS_API_KEY, ENV_STATISTICS_API_URL
+from whatsapp_publisher.models import Post, PublicationMembership
 from whatsapp_publisher.settings import Settings
 
 NOW = 1_800_000_000
@@ -17,6 +24,26 @@ def make_post(message_id: str = "AAA", sha256: str = "hash", posted_at: int = NO
 def make_files(folder: Path, *names: str) -> None:
     for name in names:
         (folder / name).write_bytes(name.encode())
+
+
+@contextmanager
+def statistics_api(
+    monkeypatch: pytest.MonkeyPatch, status: int, body: dict[str, object]
+) -> Iterator[list[RecordedRequest]]:
+    """Configure the CLI for a stub of the statistics API and yield the requests it receives."""
+    with api_stub(status, body) as (url, requests):
+        monkeypatch.setenv(ENV_STATISTICS_API_KEY, "supplier-secret")
+        monkeypatch.setenv(ENV_STATISTICS_API_URL, url)
+        yield requests
+
+
+def read_publication_memberships(db_path: Path) -> dict[str, PublicationMembership]:
+    """Read committed memberships through a connection separate from the publisher."""
+    with closing(sqlite3.connect(db_path)) as db:
+        rows = db.execute("SELECT message_id, publication_id, position FROM publication_membership").fetchall()
+    return {
+        message_id: PublicationMembership(publication_id, position) for message_id, publication_id, position in rows
+    }
 
 
 def reaction_event(message_id: str = "AAA", text: str = "💚", sender: str = "1@c.us") -> str:

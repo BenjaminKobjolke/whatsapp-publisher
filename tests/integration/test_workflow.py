@@ -5,6 +5,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -13,15 +14,18 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from websockets.sync.server import Server, ServerConnection, serve
 
-from tests.helpers import make_files, reaction_event, reply_event
+from tests.helpers import make_files, reaction_event, read_publication_memberships, reply_event, statistics_api
 from whatsapp_publisher import collector as collector_module
 from whatsapp_publisher.cli import main
+from whatsapp_publisher.constants import ENV_STATISTICS_SERIES
 from whatsapp_publisher.settings import Settings
 from whatsapp_publisher.store import StatusStore
 
 
 class FakeWaha(BaseHTTPRequestHandler):
     posted: list[str] = []
+    viewers: tuple[str, ...] = ("1@lid",)
+    viewed_at: int = 0
 
     def _reply(self, status: int, body: object) -> None:
         data = json.dumps(body).encode()
@@ -34,7 +38,8 @@ class FakeWaha(BaseHTTPRequestHandler):
         if self.path == "/api/sessions/test":
             self._reply(200, {"status": "WORKING"})
         else:
-            self._reply(200, {"_data": {"receipts": {"read": [{"id": {"_serialized": "1@lid"}, "t": 1}]}}})
+            receipts = [{"id": {"_serialized": viewer}, "t": self.viewed_at} for viewer in self.viewers]
+            self._reply(200, {"_data": {"receipts": {"read": receipts}}})
 
     def do_POST(self) -> None:
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -59,6 +64,8 @@ def _running(server: ThreadingHTTPServer | Server) -> Iterator[None]:
 @pytest.fixture
 def http_url() -> Iterator[str]:
     FakeWaha.posted = []
+    FakeWaha.viewers = ("1@lid",)
+    FakeWaha.viewed_at = 0
     with ThreadingHTTPServer(("127.0.0.1", 0), FakeWaha) as server, _running(server):
         yield f"http://127.0.0.1:{server.server_port}"
 
@@ -79,8 +86,15 @@ def ws_url() -> Iterator[str]:
         yield f"ws://127.0.0.1:{server.socket.getsockname()[1]}"
 
 
+@pytest.mark.parametrize("series_enabled", [False, True])
 def test_publish_sync_listen_stats(
-    http_url: str, ws_url: str, images: Path, set_env: Callable[[str], Path], capsys: pytest.CaptureFixture[str]
+    http_url: str,
+    ws_url: str,
+    images: Path,
+    set_env: Callable[[str], Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    series_enabled: bool,
 ) -> None:
     db_path = set_env(http_url)
     make_files(images, "02.jpg", "01.mp4")
@@ -88,7 +102,14 @@ def test_publish_sync_listen_stats(
     assert main(["publish", str(images)]) == 0
     assert main(["publish", str(images)]) == 0
     assert FakeWaha.posted == ["01.mp4", "02.jpg"]
-    assert main(["sync"]) == 0
+    memberships = read_publication_memberships(db_path)
+    assert len(memberships) == 2
+    assert [memberships[message_id].position for message_id in ("ID1", "ID2")] == [1, 2]
+    (publication_id,) = {member.publication_id for member in memberships.values()}
+    if series_enabled:
+        monkeypatch.setenv(ENV_STATISTICS_SERIES, "1")
+    FakeWaha.viewed_at = int(time.time())
+    viewed_day = datetime.fromtimestamp(FakeWaha.viewed_at, UTC).date().isoformat()
 
     # Ctrl-C cannot be sent to one thread, so the next poll after both arrived raises it instead.
     original = collector_module.Collector._poll_views
@@ -101,15 +122,40 @@ def test_publish_sync_listen_stats(
             if (post.emojis and post.replies) or time.monotonic() > deadline:
                 raise KeyboardInterrupt
 
-    with (
-        patch.object(Settings, "ws_url", ws_url),
-        patch.object(collector_module, "VIEW_POLL_SECONDS", 0.1),
-        patch.object(collector_module.Collector, "_poll_views", poll_until_recorded),
-    ):
-        assert main(["listen"]) == 0
+    with statistics_api(monkeypatch, 201, {"stored": True}) as requests:
+        assert main(["sync"]) == 0
+        FakeWaha.viewers = ("1@lid", "2@lid")
+        with (
+            patch.object(Settings, "ws_url", ws_url),
+            patch.object(collector_module, "VIEW_POLL_SECONDS", 0.1),
+            patch.object(collector_module.Collector, "_poll_views", poll_until_recorded),
+        ):
+            assert main(["listen"]) == 0
+        # Each command opens its own store. The final upload includes the recorded websocket events.
+        assert main(["submit"]) == 0
+
+    assert len(requests) == 3
+    assert read_publication_memberships(db_path) == memberships
+    for request, views in zip(requests, (1, 2, 2), strict=True):
+        assert request.path == "/api/v1/whatsapp/runs"
+        posts = request.body["posts"]
+        assert [post["file_name"] for post in posts] == ["01.mp4", "02.jpg"]
+        assert [post["views"] for post in posts] == [views, views]
+        assert {day["date"]: day["views"] for day in request.body["daily"]}[viewed_day] == views * 2
+        if series_enabled:
+            assert [post["series"] for post in posts] == [
+                {"id": publication_id, "position": position, "size": 2, "daily": [{"date": viewed_day, "views": views}]}
+                for position in (1, 2)
+            ]
+        else:
+            assert all("series" not in post for post in posts)
+        serialized = json.dumps(request.body, ensure_ascii=False)
+        assert "@lid" not in serialized and "😂" not in serialized
+    latest = requests[-1].body["posts"][0]
+    assert latest["likes"] == latest["replies"] == 1
 
     capsys.readouterr()
     assert main(["stats"]) == 0
     first, second = capsys.readouterr().out.splitlines()
-    assert "01.mp4" in first and "1 views" in first and "1 likes  💚  1 replies  😂" in first
-    assert "02.jpg" in second and "1 views" in second and "0 likes  0 replies" in second
+    assert "01.mp4" in first and "2 views" in first and "1 likes  💚  1 replies  😂" in first
+    assert "02.jpg" in second and "2 views" in second and "0 likes  0 replies" in second

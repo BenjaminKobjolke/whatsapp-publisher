@@ -1,15 +1,17 @@
 import hashlib
 import time
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import MagicMock, call
 
 import pytest
 from publisher_library import format_local_time
 
-from tests.helpers import make_files, make_post
+from tests.helpers import make_files, make_post, read_publication_memberships
 from whatsapp_publisher.app_logger import AppLogger
 from whatsapp_publisher.constants import STATUS_LIFETIME_SECONDS
 from whatsapp_publisher.errors import PublishError, WahaError
+from whatsapp_publisher.models import PublicationMembership
 from whatsapp_publisher.publisher import Publisher
 from whatsapp_publisher.store import StatusStore
 from whatsapp_publisher.waha_client import WahaClient
@@ -76,7 +78,7 @@ def test_oversized_image_is_rejected_even_with_ffmpeg(client: MagicMock, store: 
 
 
 def test_oversized_video_is_posted_as_a_shrunk_copy(
-    client: MagicMock, store: StatusStore, images: Path, shrink: MagicMock, info: MagicMock
+    client: MagicMock, store: StatusStore, images: Path, shrink: MagicMock, info: MagicMock, db_path: Path
 ) -> None:
     (images / "1.jpg").write_bytes(b"image")
     (images / "2.MP4").write_bytes(b"original")
@@ -105,9 +107,16 @@ def test_oversized_video_is_posted_as_a_shrunk_copy(
 
     assert list(publisher.publish(publisher.select(images))) == []
     shrink.assert_called_once()
+    members = read_publication_memberships(db_path)
+    publication_id = members["ID-1.jpg"].publication_id
+    assert members == {
+        post.message_id: PublicationMembership(publication_id, position) for position, post in enumerate(posts, start=1)
+    }
 
 
-def test_failed_shrinking_posts_nothing(client: MagicMock, store: StatusStore, images: Path, shrink: MagicMock) -> None:
+def test_failed_shrinking_posts_nothing(
+    client: MagicMock, store: StatusStore, images: Path, shrink: MagicMock, db_path: Path
+) -> None:
     make_files(images, "1.jpg")
     (images / "2.mp4").write_bytes(b"original 2")
     (images / "3.mp4").write_bytes(b"original 3")
@@ -125,6 +134,8 @@ def test_failed_shrinking_posts_nothing(client: MagicMock, store: StatusStore, i
         list(publisher.publish(iter(publisher.select(images))))
     client.post_media.assert_not_called()
     assert store.stats() == []
+    assert read_publication_memberships(db_path) == {}
+    assert not db_path.with_name(db_path.name + ".publication.sqlite3").exists()
     assert not targets[0].exists()
 
 
@@ -136,11 +147,18 @@ def test_empty_or_missing_folder_is_an_error(client: MagicMock, store: StatusSto
         _publisher(client, store).select(images / "missing")
 
 
-def test_duplicate_file_in_folder_is_skipped(client: MagicMock, store: StatusStore, images: Path) -> None:
+def test_duplicate_file_leaves_one_unmarked_send(
+    client: MagicMock, store: StatusStore, images: Path, db_path: Path
+) -> None:
     (images / "1.jpg").write_bytes(b"same")
     (images / "2.jpg").write_bytes(b"same")
-    selection = _publisher(client, store).select(images)
+    publisher = _publisher(client, store)
+    selection = publisher.select(images)
     assert [item.already_posted for item in selection] == [False, True]
+    assert [post.message_id for post in publisher.publish(selection)] == ["ID-1.jpg"]
+    assert list(publisher.publish(publisher.select(images))) == []
+    assert read_publication_memberships(db_path) == {}
+    client.post_media.assert_called_once_with(images / "1.jpg", caption=None)
 
 
 def test_publish_records_in_order_and_rerun_skips(client: MagicMock, store: StatusStore, images: Path) -> None:
@@ -198,7 +216,9 @@ def test_expired_post_stops_the_whole_run(
 
 
 @pytest.mark.usefixtures("shrink")
-def test_again_posts_expired_files_but_no_live_ones(client: MagicMock, store: StatusStore, mixed: Path) -> None:
+def test_again_posts_expired_files_but_no_live_ones(
+    client: MagicMock, store: StatusStore, mixed: Path, db_path: Path
+) -> None:
     publisher = _publisher(client, store)
     client.post_media.side_effect = ["ID1", WahaError("timeout"), "ID3"]
     with pytest.raises(PublishError, match=r"3\.mp4.*phone"):
@@ -208,6 +228,9 @@ def test_again_posts_expired_files_but_no_live_ones(client: MagicMock, store: St
     assert [(post.message_id, Path(post.file_path).name) for post in posts] == [("ID3", "3.mp4")]
     assert list(publisher.publish(publisher.select(mixed), again=True)) == []
     assert client.post_media.call_count == 3
+    members = read_publication_memberships(db_path)
+    assert list(members) == ["ID1"]
+    assert members["ID1"].position == 1
 
 
 def test_logged_out_session_posts_nothing(client: MagicMock, store: StatusStore, images: Path) -> None:
@@ -220,12 +243,43 @@ def test_logged_out_session_posts_nothing(client: MagicMock, store: StatusStore,
 
 
 def test_failure_stops_without_retry_and_keeps_earlier_posts(
-    client: MagicMock, store: StatusStore, images: Path
+    client: MagicMock, store: StatusStore, images: Path, db_path: Path
 ) -> None:
-    make_files(images, "1.jpg", "2.jpg", "3.jpg")
-    client.post_media.side_effect = ["ID1", WahaError("timeout"), "ID3"]
+    make_files(images, "1.jpg", "2.jpg", "3.jpg", "4.jpg")
+    client.post_media.side_effect = ["ID1", "ID2", WahaError("timeout")]
     publisher = _publisher(client, store)
-    with pytest.raises(PublishError, match=r"2\.jpg.*phone"):
+    with closing(publisher.publish(publisher.select(images))) as posts:
+        for message_id in ("ID1", "ID2"):
+            assert next(posts).message_id == message_id
+            assert store.stats("test")[-1].post.message_id == message_id
+        with pytest.raises(PublishError, match=r"3\.jpg.*phone"):
+            next(posts)
+    assert client.post_media.call_args_list == [call(images / f"{n}.jpg", caption=None) for n in (1, 2, 3)]
+    assert [entry.post.message_id for entry in store.stats("test")] == ["ID1", "ID2"]
+    assert [item.already_posted for item in publisher.select(images)] == [True, True, False, False]
+
+    client.post_media.side_effect = ["ID3", "ID4"]
+    assert [post.message_id for post in publisher.publish(publisher.select(images))] == ["ID3", "ID4"]
+    members = read_publication_memberships(db_path)
+    first_id = members["ID1"].publication_id
+    retry_id = members["ID3"].publication_id
+    assert first_id != retry_id
+    assert members == {
+        "ID1": PublicationMembership(first_id, 1),
+        "ID2": PublicationMembership(first_id, 2),
+        "ID3": PublicationMembership(retry_id, 1),
+        "ID4": PublicationMembership(retry_id, 2),
+    }
+
+
+def test_first_send_failure_leaves_no_memberships(
+    client: MagicMock, store: StatusStore, images: Path, db_path: Path
+) -> None:
+    make_files(images, "1.jpg", "2.mp4")
+    client.post_media.side_effect = WahaError("timeout")
+    publisher = _publisher(client, store)
+    with pytest.raises(PublishError, match=r"1\.jpg.*phone"):
         list(publisher.publish(publisher.select(images)))
-    assert client.post_media.call_count == 2
-    assert [item.already_posted for item in publisher.select(images)] == [True, False, False]
+    client.post_media.assert_called_once_with(images / "1.jpg", caption=None)
+    assert store.stats("test") == []
+    assert read_publication_memberships(db_path) == {}

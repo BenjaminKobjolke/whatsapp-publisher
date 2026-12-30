@@ -2,20 +2,21 @@ import hashlib
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Generator
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from publisher_library import format_local_time
-from statistics_api_supplier.testing import RecordedRequest, api_stub
 
-from tests.helpers import make_files, make_post
+from tests.helpers import make_files, make_post, statistics_api
 from whatsapp_publisher.cli import main
 from whatsapp_publisher.collector import Collector
+from whatsapp_publisher.constants import ENV_STATISTICS_SERIES
 from whatsapp_publisher.errors import WahaError
-from whatsapp_publisher.models import Reply, SyncResult, View
+from whatsapp_publisher.models import Post, PublicationMembership, Reply, SyncResult, View
+from whatsapp_publisher.publisher import Publisher
 from whatsapp_publisher.store import StatusStore
 from whatsapp_publisher.waha_client import WahaClient
 
@@ -23,17 +24,6 @@ from whatsapp_publisher.waha_client import WahaClient
 @pytest.fixture(autouse=True)
 def env(set_env: Callable[[str], Path]) -> Path:
     return set_env("http://waha.test")
-
-
-@contextmanager
-def statistics_api(
-    monkeypatch: pytest.MonkeyPatch, status: int, body: dict[str, object]
-) -> Iterator[list[RecordedRequest]]:
-    """Configure the CLI for a stub of the statistics API and yield the requests it receives."""
-    with api_stub(status, body) as (url, requests):
-        monkeypatch.setenv("WAP_STATISTICS_API_KEY", "supplier-secret")
-        monkeypatch.setenv("WAP_STATISTICS_API_URL", url)
-        yield requests
 
 
 def test_import_has_no_side_effects() -> None:
@@ -52,12 +42,14 @@ def test_invalid_arguments_exit_2(argv: list[str]) -> None:
 
 @pytest.mark.parametrize(("source", "listed"), [("images", ["1.mp4", "2.jpg"]), ("images/2.jpg", ["2.jpg"])])
 def test_dry_run_lists_without_posting(
-    source: str, listed: list[str], tmp_path: Path, images: Path, capsys: pytest.CaptureFixture[str]
+    source: str, listed: list[str], tmp_path: Path, images: Path, env: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     make_files(images, "2.jpg", "1.mp4")
     with patch.object(WahaClient, "post_media") as post_media:
         assert main(["publish", str(tmp_path / source), "--dry-run"]) == 0
     post_media.assert_not_called()
+    with StatusStore(env) as store:
+        assert store.stats() == []
     assert [line.split()[-1] for line in capsys.readouterr().out.splitlines()] == listed
 
 
@@ -100,6 +92,27 @@ def test_publish_sends_the_caption(images: Path) -> None:
     ):
         assert main(["publish", str(images), "--caption", "Hi"]) == 0
     post_media.assert_called_once_with(images / "1.jpg", caption="Hi")
+
+
+def test_ctrl_c_during_publish_output_closes_the_iterator(images: Path) -> None:
+    make_files(images, "1.jpg", "2.mp4")
+    closed = False
+
+    def posts() -> Generator[Post, None, None]:
+        nonlocal closed
+        try:
+            yield make_post()
+            pytest.fail("The CLI requested a second post after Ctrl-C")
+        finally:
+            closed = True
+
+    with (
+        closing(posts()) as pending,
+        patch.object(Publisher, "publish", autospec=True, return_value=pending),
+        patch("whatsapp_publisher.cli.print", side_effect=KeyboardInterrupt, create=True),
+    ):
+        assert main(["publish", str(images)]) == 130
+        assert closed
 
 
 def test_stats_output(env: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -171,6 +184,37 @@ def test_submit_sends_the_stored_posts(
         assert main(["submit"]) == 0
     assert requests[0].body["posts"][0]["file_name"] == "01.jpg"
     assert "1 posts" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["submit", "sync"])
+@pytest.mark.parametrize("series", ["0", "1"])
+def test_one_shot_submission_during_publication(
+    command: str, series: str, env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(ENV_STATISTICS_SERIES, series)
+    now = int(time.time())
+    with (
+        statistics_api(monkeypatch, 201, {"stored": True}) as requests,
+        StatusStore(env) as writer,
+        writer.publication_lock(),
+        patch.object(WahaClient, "require_working"),
+        patch.object(WahaClient, "get_views", side_effect=lambda message_id: [View(message_id, "viewer", now)]),
+    ):
+        for position, message_id in enumerate(("AAA", "BBB"), start=1):
+            writer.add_post(make_post(message_id, posted_at=now), membership=PublicationMembership("a" * 32, position))
+        exit_code = main([command])
+        expected_views = [1, 1] if command == "sync" else [0, 0]
+        assert [post.views for post in writer.stats()] == expected_views
+
+    if series == "1":
+        assert exit_code == 1
+        assert "publication lock" in capsys.readouterr().err
+        assert requests == []
+    else:
+        assert exit_code == 0
+        (request,) = requests
+        assert len(request.body["posts"]) == 2
+        assert all("series" not in post for post in request.body["posts"])
 
 
 def test_submit_without_settings_exits_1(capsys: pytest.CaptureFixture[str]) -> None:

@@ -31,6 +31,7 @@ VIDEO_TIMEOUT_SECONDS = 600
 SUPPLIER_TYPE = "whatsapp"
 ENV_STATISTICS_API_URL = "WAP_STATISTICS_API_URL"
 ENV_STATISTICS_API_KEY = "WAP_STATISTICS_API_KEY"
+ENV_STATISTICS_SERIES = "WAP_STATISTICS_SERIES"
 # UTC days sent per run, today included.
 SUBMIT_DAYS = 30
 # First full UTC day on which replies were recorded. Without a recorded reply, earlier counts are unknown, not zero.

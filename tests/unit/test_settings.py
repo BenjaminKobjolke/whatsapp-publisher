@@ -28,6 +28,20 @@ def test_blank_statistics_api_settings_mean_off() -> None:
     assert Settings.from_env({**ENV, **dict.fromkeys(STATISTICS_ENV, " ")}).statistics_api is None
 
 
+@pytest.mark.parametrize(("value", "enabled"), [(None, False), ("", False), (" \t", False), ("0", False), ("1", True)])
+def test_statistics_series_is_explicitly_enabled(value: str | None, enabled: bool) -> None:
+    env = {**ENV, **STATISTICS_ENV}
+    if value is not None:
+        env["WAP_STATISTICS_SERIES"] = value
+    assert Settings.from_env(env).statistics_series_enabled is enabled
+
+
+@pytest.mark.parametrize("value", ["true", "2", "01", "-1"])
+def test_invalid_statistics_series_names_the_setting(value: str) -> None:
+    with pytest.raises(ConfigError, match=r"WAP_STATISTICS_SERIES.*0 or 1"):
+        Settings.from_env({**ENV, "WAP_STATISTICS_SERIES": value})
+
+
 @pytest.mark.parametrize("key", list(STATISTICS_ENV))
 def test_half_configured_statistics_api_is_an_error(key: str) -> None:
     with pytest.raises(ConfigError, match=key):

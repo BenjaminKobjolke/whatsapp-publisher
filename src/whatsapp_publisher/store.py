@@ -1,13 +1,21 @@
-"""SQLite storage of posts, views, reactions and replies."""
+"""SQLite storage of posts, publication membership and engagement."""
 
 import json
 import sqlite3
 from collections.abc import Iterable
+from contextlib import AbstractContextManager
+from datetime import date
 from pathlib import Path
 from types import TracebackType
 
 from whatsapp_publisher.constants import STATUS_LIFETIME_SECONDS
-from whatsapp_publisher.models import Post, PostStats, Reaction, Reply, RunDay, View
+from whatsapp_publisher.models import PartViews, Post, PostStats, PublicationMembership, Reaction, Reply, RunDay, View
+from whatsapp_publisher.publication import publication_lock
+from whatsapp_publisher.submission_snapshot import (
+    SubmissionSnapshot,
+    SubmissionWindow,
+    select_submission_posts,
+)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS posts (
@@ -16,6 +24,12 @@ CREATE TABLE IF NOT EXISTS posts (
     file_path TEXT NOT NULL,
     sha256 TEXT NOT NULL,
     posted_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS publication_membership (
+    message_id TEXT NOT NULL PRIMARY KEY REFERENCES posts(message_id),
+    publication_id TEXT NOT NULL,
+    position INTEGER NOT NULL CHECK (typeof(position) = 'integer' AND position > 0),
+    UNIQUE (publication_id, position)
 );
 CREATE TABLE IF NOT EXISTS views (
     message_id TEXT NOT NULL REFERENCES posts(message_id),
@@ -44,6 +58,7 @@ _POST_COLUMNS = "message_id, session, file_path, sha256, posted_at"
 
 class StatusStore:
     def __init__(self, path: Path) -> None:
+        self._path = path.resolve()
         self._db = sqlite3.connect(path)
         try:
             self._db.execute("PRAGMA foreign_keys = ON")
@@ -60,12 +75,22 @@ class StatusStore:
     ) -> None:
         self._db.close()
 
-    def add_post(self, post: Post) -> None:
+    def publication_lock(self) -> AbstractContextManager[None]:
+        """Coordinate publication actions for this database."""
+        return publication_lock(self._path)
+
+    def add_post(self, post: Post, *, membership: PublicationMembership | None = None) -> None:
+        """Record a sent post and its optional publication membership atomically."""
         with self._db:
             self._db.execute(
                 f"INSERT INTO posts ({_POST_COLUMNS}) VALUES (?, ?, ?, ?, ?)",
                 (post.message_id, post.session, post.file_path, post.sha256, post.posted_at),
             )
+            if membership is not None:
+                self._db.execute(
+                    "INSERT INTO publication_membership (message_id, publication_id, position) VALUES (?, ?, ?)",
+                    (post.message_id, membership.publication_id, membership.position),
+                )
 
     def live_posts(self, session: str, now: int) -> list[Post]:
         """Return the posts WhatsApp still shows, oldest first."""
@@ -149,3 +174,41 @@ class StatusStore:
             (session, since),
         )
         return [RunDay(*row) for row in rows]
+
+    def read_submission_snapshot(self, session: str, today: date) -> SubmissionSnapshot:
+        """Read a complete series roster and its engagement from one database snapshot."""
+        with self.publication_lock(), self._db:
+            # SELECT does not open a transaction in sqlite3's default transaction mode.
+            self._db.execute("BEGIN")
+            stats = self.stats(session)
+            if not stats:
+                return SubmissionSnapshot((), ())
+            window = SubmissionWindow.from_first_post(today, stats[0].post.posted_at)
+            memberships = self._submission_memberships(session)
+            days = self.daily_counts(session, window.start_at)
+            part_views = self._submission_part_views(session, window)
+        return SubmissionSnapshot(
+            select_submission_posts(stats, memberships, part_views, window.start_at), window.fill_days(days)
+        )
+
+    def _submission_memberships(self, session: str) -> dict[str, PublicationMembership]:
+        rows = self._db.execute(
+            "SELECT message_id, publication_id, position FROM publication_membership "
+            "JOIN posts USING (message_id) WHERE session = ?",
+            (session,),
+        )
+        return {
+            message_id: PublicationMembership(publication_id, position) for message_id, publication_id, position in rows
+        }
+
+    def _submission_part_views(self, session: str, window: SubmissionWindow) -> dict[str, list[PartViews]]:
+        rows = self._db.execute(
+            "SELECT message_id, date(viewed_at, 'unixepoch') AS day, COUNT(*) FROM views "
+            "JOIN posts USING (message_id) JOIN publication_membership USING (message_id) "
+            "WHERE session = ? AND viewed_at >= ? AND viewed_at < ? GROUP BY message_id, day ORDER BY day",
+            (session, window.start_at, window.end_at),
+        )
+        daily: dict[str, list[PartViews]] = {}
+        for message_id, day, count in rows:
+            daily.setdefault(message_id, []).append(PartViews(day, count))
+        return daily

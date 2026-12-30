@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import unicodedata
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 
 from publisher_library import format_local_time, format_preview
@@ -55,8 +56,9 @@ def _publish(publisher: Publisher, path: Path, dry_run: bool, caption: str | Non
         elif dry_run:
             print(format_preview(file.path.name, file.expired_post_at, file.needs_shrinking, again=again))
     if not dry_run:
-        for post in publisher.publish(selection, caption, again=again):
-            print(f"posted  {Path(post.file_path).name}", flush=True)
+        with closing(publisher.publish(selection, caption, again=again)) as posts:
+            for post in posts:
+                print(f"posted  {Path(post.file_path).name}", flush=True)
     return EXIT_OK
 
 
@@ -98,7 +100,9 @@ def _run(args: argparse.Namespace, settings: Settings) -> int:
         if args.command == "stats":
             return _stats(store)
         api = settings.statistics_api
-        submitter = Submitter(api, store, settings.session) if api else None
+        submitter = (
+            Submitter(api, store, settings.session, series_enabled=settings.statistics_series_enabled) if api else None
+        )
         if args.command == "submit":
             return _submit(submitter)
         collector = Collector(client, store, settings, submitter)
