@@ -9,7 +9,7 @@ from websockets.exceptions import ConnectionClosedError
 from websockets.frames import Close
 from websockets.sync.client import ClientConnection
 
-from tests.helpers import SETTINGS, make_post, reaction_event, reply_event
+from tests.helpers import SETTINGS, make_post, own_status_event, reaction_event, reply_event
 from whatsapp_publisher import collector as collector_module
 from whatsapp_publisher.app_logger import AppLogger
 from whatsapp_publisher.collector import Collector
@@ -67,13 +67,29 @@ def test_listen_stores_only_replies_to_own_posts_and_logs_no_text(
     client: MagicMock, store: StatusStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     AppLogger.configure("DEBUG")
-    malformed = '{"event": "message", "payload": {"body": "private"}}'
+    malformed = '{"event": "message.any", "payload": {"body": "private"}}'
     other_chat = reply_event("ELSEWHERE", "private")
     connection = _connection(malformed, other_chat, reply_event(text="private reply"), KeyboardInterrupt())
     _listen(Collector(client, store, SETTINGS), connection)
     assert store.stats()[0].replies == ("private reply",)
     log = capsys.readouterr().err
     assert log.count("Reply stored") == 1 and "private" not in log
+
+
+def test_listen_records_a_status_posted_elsewhere_with_its_engagement(
+    client: MagicMock, store: StatusStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    AppLogger.configure("DEBUG")
+    status = own_status_event(posted_at=int(time.time()) + 1)
+    connection = _connection(status, status, reaction_event("EXT"), reply_event("EXT"), KeyboardInterrupt())
+    with patch.object(collector_module, "VIEW_POLL_SECONDS", 0):
+        _listen(Collector(client, store, SETTINGS), connection)
+    external = store.stats()[1]
+    assert (external.post.message_id, external.post.session) == ("EXT", "test")
+    assert (external.post.file_name, external.post.sha256) == ("Berlin / Paris", "")
+    assert (external.views, external.emojis, external.replies) == (1, ("💚",), ("😂",))
+    log = capsys.readouterr().err
+    assert log.count("Status recorded") == 1 and "Berlin" not in log
 
 
 def test_listen_reconnects(client: MagicMock, store: StatusStore) -> None:
@@ -129,7 +145,7 @@ def test_listen_submits_after_the_first_poll_then_hourly(
         polls_before_submit.append(client.get_views.call_count)
         return DEFAULT
 
-    def receive(timeout: float) -> str:
+    def receive(**_: float) -> str:
         nonlocal now
         now += 1800  # half an hour per message
         message = messages.pop(0)
@@ -188,7 +204,7 @@ def test_listen_waits_until_its_next_slot_after_publication_contention(client: M
         connection = _connection()
         actions = iter((finish_publication, wait_until_next_submission))
 
-        def receive(timeout: float) -> str:
+        def receive(**_: float) -> str:
             action = next(actions, None)
             if action is None:
                 raise KeyboardInterrupt

@@ -1,11 +1,12 @@
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
-from tests.helpers import NOW, make_post
+from tests.helpers import NOW, make_post, read_publication_memberships
 from whatsapp_publisher.constants import STATUS_LIFETIME_SECONDS
 from whatsapp_publisher.models import PostStats, PublicationMembership, Reaction, Reply, RunDay, View
 from whatsapp_publisher.store import StatusStore
@@ -121,9 +122,7 @@ def test_reopening_keeps_committed_membership_and_engagement_per_session(tmp_pat
     with StatusStore(path) as store:
         store.add_post(make_post("FIRST"), membership=PublicationMembership(publication_id, 1))
         store.add_post(make_post("SECOND"), membership=PublicationMembership(publication_id, 2))
-        store.add_post(
-            make_post("OTHER", session="other"), membership=PublicationMembership(other_publication_id, 1)
-        )
+        store.add_post(make_post("OTHER", session="other"), membership=PublicationMembership(other_publication_id, 1))
         store.save_views([View("FIRST", "same-viewer", NOW), View("OTHER", "same-viewer", NOW)])
     with StatusStore(path) as store:
         assert store.live_posts("test", NOW) == [make_post("FIRST"), make_post("SECOND")]
@@ -140,6 +139,39 @@ def test_reopening_keeps_committed_membership_and_engagement_per_session(tmp_pat
         ("test", "FIRST", publication_id, 1),
         ("test", "SECOND", publication_id, 2),
     ]
+
+
+def test_external_post_is_added_once(store: StatusStore) -> None:
+    external = replace(make_post(sha256=""), file_path="Berlin / Paris")
+    assert store.add_external_post(external)
+    assert not store.add_external_post(external)
+    assert store.live_posts("test", NOW) == [external]
+    assert external.file_name == "Berlin / Paris"
+
+
+def test_published_file_wins_over_its_own_status_event(db_path: Path, store: StatusStore) -> None:
+    """Listen and publish both learn of a published status, in either order."""
+    publication_id = uuid4().hex
+    external = replace(make_post(sha256=""), file_path="Caption")
+    store.add_external_post(external)
+    store.save_views([View("AAA", "1", NOW)])
+    store.save_reaction(Reaction("AAA", "1", "💚", NOW))
+    store.save_reply(Reply("R1", "AAA", "1", "Hello", NOW))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        store.add_post(make_post(), membership=PublicationMembership(publication_id, 0))
+    assert store.live_posts("test", NOW) == [external]
+
+    member = PublicationMembership(publication_id, 1)
+    store.add_post(make_post(), membership=member)
+    assert not store.add_external_post(external)
+    assert store.stats() == [PostStats(make_post(), 1, ("💚",), ("Hello",))]
+    assert read_publication_memberships(db_path) == {"AAA": member}
+
+
+def test_recording_a_published_post_twice_is_an_error(store: StatusStore) -> None:
+    store.add_post(make_post())
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        store.add_post(make_post(sha256="other"))
 
 
 def test_live_posts_cutoff_and_session(store: StatusStore) -> None:

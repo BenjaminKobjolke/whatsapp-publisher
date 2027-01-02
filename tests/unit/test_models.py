@@ -1,10 +1,20 @@
 import json
 
 import pytest
+from publisher_library.constants import CAPTION_PREVIEW_CHARS
 from pydantic import ValidationError
 
-from tests.helpers import NOW, reaction_event, reply_event
-from whatsapp_publisher.models import MessageResponse, Reaction, Reply, SentMessage, View, parse_event, parse_message_id
+from tests.helpers import NOW, own_status_event, reaction_event, reply_event
+from whatsapp_publisher.models import (
+    MessageResponse,
+    OwnStatus,
+    Reaction,
+    Reply,
+    SentMessage,
+    View,
+    parse_event,
+    parse_message_id,
+)
 
 
 @pytest.mark.parametrize(
@@ -55,14 +65,44 @@ def test_parse_reply() -> None:
 @pytest.mark.parametrize("quote", [{}, {"replyTo": None}, {"replyTo": {"body": "x"}}, {"replyTo": {"id": None}}])
 def test_parse_event_ignores_messages_that_quote_nothing(quote: dict[str, object]) -> None:
     payload = {"id": "false_1@lid_R1", "from": "1@lid", "timestamp": NOW, "body": "hello", **quote}
-    assert parse_event(json.dumps({"event": "message", "payload": payload})) is None
+    assert parse_event(json.dumps({"event": "message.any", "payload": payload})) is None
 
 
-@pytest.mark.parametrize("message", ['{"event": "message", "payload": {"body": "private"}}', '{"body": "private'])
+@pytest.mark.parametrize("message", ['{"event": "message.any", "payload": {"body": "private"}}', '{"body": "private'])
 def test_parse_errors_do_not_show_the_text(message: str) -> None:
     with pytest.raises(ValidationError) as error:
         parse_event(message)
     assert "private" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("changes", "label"),
+    [
+        ({}, "Berlin / Paris"),
+        ({"id": "true_status@broadcast_EXT_49123@c.us"}, "Berlin / Paris"),
+        ({"hasMedia": False, "body": "Only text", "_data": {"type": "chat"}}, "Only text"),
+        ({"body": " First\n\nsecond  line "}, "First second line"),
+        ({"body": "x" * 1000}, "x" * CAPTION_PREVIEW_CHARS),
+        ({"body": None}, "Phone post (video)"),
+        ({"body": " \n"}, "Phone post (video)"),
+        ({"body": "", "_data": None}, "Phone post"),
+    ],
+)
+def test_parse_own_status(changes: dict[str, object], label: str) -> None:
+    assert parse_event(own_status_event(changes=changes)) == OwnStatus("EXT", label, NOW)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"to": "1@c.us"},
+        {"to": "1@c.us", "replyTo": {"id": "AAA"}},  # an own answer is not a reply to the status
+        {"fromMe": False, "from": "1@lid"},
+        {"hasMedia": False, "body": ""},
+    ],
+)
+def test_parse_event_ignores_messages_that_are_no_own_status(changes: dict[str, object]) -> None:
+    assert parse_event(own_status_event(changes=changes)) is None
 
 
 def test_parse_event_ignores_other_events() -> None:

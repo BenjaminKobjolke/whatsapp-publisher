@@ -8,13 +8,21 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from websockets.sync.server import Server, ServerConnection, serve
 
-from tests.helpers import make_files, reaction_event, read_publication_memberships, reply_event, statistics_api
+from tests.helpers import (
+    make_files,
+    own_status_event,
+    reaction_event,
+    read_publication_memberships,
+    reply_event,
+    statistics_api,
+)
 from whatsapp_publisher import collector as collector_module
 from whatsapp_publisher.cli import main
 from whatsapp_publisher.constants import ENV_STATISTICS_SERIES
@@ -23,7 +31,7 @@ from whatsapp_publisher.store import StatusStore
 
 
 class FakeWaha(BaseHTTPRequestHandler):
-    posted: list[str] = []
+    posted: ClassVar[list[str]] = []
     viewers: tuple[str, ...] = ("1@lid",)
     viewed_at: int = 0
 
@@ -76,9 +84,10 @@ def ws_url() -> Iterator[str]:
         assert connection.request is not None
         query = parse_qs(urlsplit(connection.request.path).query)
         assert query["session"] == ["test"]
-        assert query["events"] == ["message.reaction", "message"]
+        assert query["events"] == ["message.reaction", "message.any"]
         connection.send(reaction_event("ID1"))
         connection.send(reply_event("ID1"))
+        connection.send(own_status_event(posted_at=int(time.time())))
         for _ in connection:  # stay open until the client leaves
             pass
 
@@ -111,15 +120,16 @@ def test_publish_sync_listen_stats(
     FakeWaha.viewed_at = int(time.time())
     viewed_day = datetime.fromtimestamp(FakeWaha.viewed_at, UTC).date().isoformat()
 
-    # Ctrl-C cannot be sent to one thread, so the next poll after both arrived raises it instead.
+    # Ctrl-C cannot be sent to one thread, so the next poll after all events arrived raises it instead.
     original = collector_module.Collector._poll_views
     deadline = time.monotonic() + 10
 
     def poll_until_recorded(self: collector_module.Collector) -> None:
         original(self)
         with StatusStore(db_path) as store:
-            post = store.stats()[0]
-            if (post.emojis and post.replies) or time.monotonic() > deadline:
+            stats = store.stats()
+            recorded = stats[0].emojis and stats[0].replies and stats[-1].post.message_id == "EXT" and stats[-1].views
+            if recorded or time.monotonic() > deadline:
                 raise KeyboardInterrupt
 
     with statistics_api(monkeypatch, 201, {"stored": True}) as requests:
@@ -136,14 +146,16 @@ def test_publish_sync_listen_stats(
 
     assert len(requests) == 3
     assert read_publication_memberships(db_path) == memberships
-    for request, views in zip(requests, (1, 2, 2), strict=True):
+    for request, views, external in zip(requests, (1, 2, 2), ([], [], ["Berlin / Paris"]), strict=True):
         assert request.path == "/api/v1/whatsapp/runs"
         posts = request.body["posts"]
-        assert [post["file_name"] for post in posts] == ["01.mp4", "02.jpg"]
-        assert [post["views"] for post in posts] == [views, views]
-        assert {day["date"]: day["views"] for day in request.body["daily"]}[viewed_day] == views * 2
+        assert [post["file_name"] for post in posts] == ["01.mp4", "02.jpg", *external]
+        assert [post["file_path"] for post in posts[2:]] == external
+        assert [post["views"] for post in posts] == [views] * len(posts)
+        assert {day["date"]: day["views"] for day in request.body["daily"]}[viewed_day] == views * len(posts)
         if series_enabled:
-            assert [post["series"] for post in posts] == [
+            assert all("series" not in post for post in posts[2:])
+            assert [post["series"] for post in posts[:2]] == [
                 {"id": publication_id, "position": position, "size": 2, "daily": [{"date": viewed_day, "views": views}]}
                 for position in (1, 2)
             ]
@@ -156,6 +168,7 @@ def test_publish_sync_listen_stats(
 
     capsys.readouterr()
     assert main(["stats"]) == 0
-    first, second = capsys.readouterr().out.splitlines()
+    first, second, third = capsys.readouterr().out.splitlines()
     assert "01.mp4" in first and "2 views" in first and "1 likes  💚  1 replies  😂" in first
     assert "02.jpg" in second and "2 views" in second and "0 likes  0 replies" in second
+    assert "Berlin / Paris" in third and "2 views" in third

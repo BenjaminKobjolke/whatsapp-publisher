@@ -4,7 +4,6 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from functools import partial
 from http.client import HTTPException
-from pathlib import Path
 
 from statistics_api_supplier import ApiSubmitError, StatisticsApiClient, SupplierConfig, fetched_at_now
 
@@ -45,7 +44,7 @@ def _run_post(entry: SubmissionPost) -> RunPost:
         make_post = partial(SeriesRunPost, series=series)
     return make_post(
         message_id=post.message_id,
-        file_name=Path(post.file_path).name,
+        file_name=post.file_name,
         file_path=post.file_path,
         posted_at=posted_at,
         views=stats.views,

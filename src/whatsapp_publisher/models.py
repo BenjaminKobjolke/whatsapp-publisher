@@ -5,18 +5,24 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
+from publisher_library.constants import CAPTION_PREVIEW_CHARS
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
-from whatsapp_publisher.constants import EVENT_MESSAGE, EVENT_REACTION
+from whatsapp_publisher.constants import EVENT_MESSAGE, EVENT_REACTION, STATUS_CHAT
 
 
 @dataclass(frozen=True)
 class Post:
     message_id: str
     session: str
-    file_path: str
-    sha256: str
+    file_path: str  # a label when the status was posted elsewhere
+    sha256: str  # empty when the status was posted elsewhere
     posted_at: int
+
+    @property
+    def file_name(self) -> str:
+        # A label can contain slashes, which are no folders.
+        return Path(self.file_path).name if self.sha256 else self.file_path
 
 
 @dataclass(frozen=True)
@@ -49,6 +55,15 @@ class Reply:
     sender: str
     text: str
     replied_at: int
+
+
+@dataclass(frozen=True)
+class OwnStatus:
+    """A status of this account, posted by this tool or elsewhere."""
+
+    message_id: str
+    label: str
+    posted_at: int
 
 
 @dataclass(frozen=True)
@@ -207,12 +222,28 @@ class _QuotedMessage(_PrivateModel):
     id: MessageId | None = None
 
 
+class _MessageType(_PrivateModel):
+    type: str | None = None
+
+
 class _MessagePayload(_PrivateModel):
     id: MessageId
     sender: ContactId = Field(alias="from")
     timestamp: float
     body: str | None = None  # missing for some media
     quoted: _QuotedMessage | None = Field(default=None, alias="replyTo")
+    from_me: bool = Field(default=False, alias="fromMe")
+    to: ContactId | None = None
+    has_media: bool = Field(default=False, alias="hasMedia")
+    data: _MessageType | None = Field(default=None, alias="_data")
+
+    def own_status(self) -> OwnStatus | None:
+        """Return the status labelled with the start of its text, or None when it is another own message."""
+        preview = " ".join((self.body or "").split())[:CAPTION_PREVIEW_CHARS]
+        if self.to != STATUS_CHAT or not (self.has_media or preview):
+            return None
+        kind = f" ({self.data.type})" if self.data and self.data.type else ""
+        return OwnStatus(self.id, preview or f"Phone post{kind}", int(self.timestamp))
 
 
 class _Event(_PrivateModel):
@@ -220,14 +251,16 @@ class _Event(_PrivateModel):
     payload: Any = None
 
 
-def parse_event(message: str | bytes) -> Reaction | Reply | None:
-    """Parse a websocket message; None when it is neither a reaction nor a reply."""
+def parse_event(message: str | bytes) -> Reaction | Reply | OwnStatus | None:
+    """Parse a websocket message; None when it is neither a reaction, a reply nor an own status."""
     event = _Event.model_validate_json(message)
     if event.event == EVENT_REACTION:
         payload = _ReactionPayload.model_validate(event.payload)
         return Reaction(payload.reaction.message_id, payload.participant, payload.reaction.text, int(payload.timestamp))
     if event.event == EVENT_MESSAGE:
         chat = _MessagePayload.model_validate(event.payload)
+        if chat.from_me:
+            return chat.own_status()
         if chat.quoted and chat.quoted.id:
             return Reply(chat.id, chat.quoted.id, chat.sender, chat.body or "", int(chat.timestamp))
     return None

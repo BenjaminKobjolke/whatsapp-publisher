@@ -46,7 +46,7 @@ def create_argument_parser() -> argparse.ArgumentParser:
     )
     publish.add_argument("--again", action="store_true", help="post files even if they were posted before and expired")
     commands.add_parser("sync", help="fetch the views of all live posts and submit once")
-    commands.add_parser("listen", help="record likes, replies and views until Ctrl-C; submit hourly")
+    commands.add_parser("listen", help="record own statuses, likes, replies and views until Ctrl-C; submit hourly")
     commands.add_parser("submit", help="send the recorded views, likes and replies to the statistics API once")
     commands.add_parser("stats", help="print views, likes and replies per post")
     return parser
@@ -65,7 +65,7 @@ def _publish(publisher: Publisher, path: Path, dry_run: bool, caption: str | Non
     if not dry_run:
         with closing(publisher.publish(selection, caption, again=again)) as posts:
             for post in posts:
-                print(f"posted  {Path(post.file_path).name}", flush=True)
+                print(f"posted  {post.file_name}", flush=True)
     return EXIT_OK
 
 
@@ -83,7 +83,7 @@ def _is_emoji_only(text: str) -> bool:
 def _stats(store: StatusStore) -> int:
     for entry in store.stats():
         posted_at = format_local_time(entry.post.posted_at)
-        name = Path(entry.post.file_path).name
+        name = entry.post.file_name
         likes = f"{len(entry.emojis)} likes  {''.join(entry.emojis)}".rstrip()
         # Replies with words are private messages and only counted.
         replies = f"{len(entry.replies)} replies  {''.join(filter(_is_emoji_only, entry.replies))}".rstrip()

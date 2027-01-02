@@ -1,4 +1,4 @@
-"""Collect views (polled), reactions and replies (websocket events) and submit them hourly."""
+"""Collect views (polled), own statuses, reactions and replies (websocket events) and submit them hourly."""
 
 import math
 import time
@@ -21,7 +21,7 @@ from whatsapp_publisher.constants import (
     WS_POLICY_VIOLATION,
 )
 from whatsapp_publisher.errors import SubmitError, WahaError
-from whatsapp_publisher.models import Reaction, Reply, SyncResult, parse_event
+from whatsapp_publisher.models import OwnStatus, Post, Reaction, Reply, SyncResult, parse_event
 from whatsapp_publisher.settings import Settings
 from whatsapp_publisher.store import StatusStore
 from whatsapp_publisher.submitter import Submitter
@@ -56,7 +56,7 @@ class Collector:
         return SyncResult(synced, failed, total)
 
     def listen(self) -> None:
-        """Store reactions and replies, poll views and submit until interrupted."""
+        """Store own statuses, reactions and replies, poll views and submit until interrupted."""
         if self._submitter is None:
             AppLogger.info("Statistics API is not configured, nothing will be submitted")
         query = urlencode(
@@ -71,14 +71,14 @@ class Collector:
         while True:
             try:
                 with connect(url) as connection:
-                    AppLogger.info("Listening for likes and replies", session=self._settings.session)
+                    AppLogger.info("Listening for statuses, likes and replies", session=self._settings.session)
                     self._receive(connection)
             except (OSError, WebSocketException) as error:
                 if isinstance(error, ConnectionClosed) and error.rcvd and error.rcvd.code == WS_POLICY_VIOLATION:
                     if self._submitter:
                         self._submitter.report_error("WAHA refused the websocket")
                     raise WahaError(f"WAHA refused the websocket: {error}") from error
-                # Likes and replies of the gap are lost: WAHA does not replay events.
+                # Statuses, likes and replies of the gap are lost: WAHA does not replay events.
                 AppLogger.warning("Connection lost, reconnecting", error=error)
                 self._report_outage()
                 time.sleep(RECONNECT_DELAY_SECONDS)
@@ -137,3 +137,7 @@ class Collector:
             AppLogger.info("Reaction stored", message_id=event.message_id, emoji=event.emoji)
         elif isinstance(event, Reply) and self._store.save_reply(event):
             AppLogger.info("Reply stored", message_id=event.message_id)
+        elif isinstance(event, OwnStatus):
+            post = Post(event.message_id, self._settings.session, event.label, "", event.posted_at)
+            if self._store.add_external_post(post):
+                AppLogger.info("Status recorded", message_id=event.message_id)

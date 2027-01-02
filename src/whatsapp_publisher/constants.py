@@ -2,13 +2,14 @@
 
 SESSION_PATH = "/api/sessions/{session}"
 MEDIA_STATUS_PATH = "/api/{session}/status/{kind}"
-STATUS_MESSAGE_PATH = "/api/{session}/chats/status@broadcast/messages/{message_id}"
+STATUS_CHAT = "status@broadcast"
+STATUS_MESSAGE_PATH = "/api/{session}/chats/" + STATUS_CHAT + "/messages/{message_id}"
 WEBSOCKET_PATH = "/ws"
 
 API_KEY_HEADER = "x-api-key"
 SESSION_WORKING = "WORKING"
 EVENT_REACTION = "message.reaction"
-EVENT_MESSAGE = "message"  # incoming only, unlike message.any
+EVENT_MESSAGE = "message.any"  # unlike message, it includes own ones: the only sign of a status posted elsewhere
 # WAHA accepts the socket first and then closes it with this code when the API key is wrong.
 WS_POLICY_VIOLATION = 1008
 

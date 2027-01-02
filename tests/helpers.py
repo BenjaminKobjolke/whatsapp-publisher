@@ -65,7 +65,7 @@ def reaction_event(message_id: str = "AAA", text: str = "💚", sender: str = "1
 def reply_event(message_id: str = "AAA", text: str = "😂", reply_id: str = "R1", sender: str = "1@lid") -> str:
     return json.dumps(
         {
-            "event": "message",
+            "event": "message.any",
             "session": "test",
             "payload": {
                 "id": f"false_{sender}_{reply_id}",
@@ -76,3 +76,18 @@ def reply_event(message_id: str = "AAA", text: str = "😂", reply_id: str = "R1
             },
         }
     )
+
+
+def own_status_event(message_id: str = "EXT", posted_at: int = NOW, changes: dict[str, object] | None = None) -> str:
+    """Announce a status of this account, as WAHA does for one posted on the phone."""
+    payload = {
+        "id": f"true_status@broadcast_{message_id}_9@lid",
+        "from": "9@lid",
+        "fromMe": True,
+        "to": "status@broadcast",
+        "timestamp": posted_at,
+        "hasMedia": True,
+        "body": "Berlin / Paris",
+        "_data": {"type": "video"},
+    }
+    return json.dumps({"event": "message.any", "session": "test", "payload": payload | (changes or {})})

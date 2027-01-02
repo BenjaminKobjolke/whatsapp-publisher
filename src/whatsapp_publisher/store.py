@@ -4,6 +4,7 @@ import json
 import sqlite3
 from collections.abc import Iterable
 from contextlib import AbstractContextManager
+from dataclasses import astuple
 from datetime import date
 from pathlib import Path
 from types import TracebackType
@@ -54,6 +55,7 @@ CREATE TABLE IF NOT EXISTS replies (
 );
 """
 _POST_COLUMNS = "message_id, session, file_path, sha256, posted_at"
+_INSERT_POST = f"INSERT INTO posts ({_POST_COLUMNS}) VALUES (?, ?, ?, ?, ?)"
 
 
 class StatusStore:
@@ -82,15 +84,24 @@ class StatusStore:
     def add_post(self, post: Post, *, membership: PublicationMembership | None = None) -> None:
         """Record a sent post and its optional publication membership atomically."""
         with self._db:
-            self._db.execute(
-                f"INSERT INTO posts ({_POST_COLUMNS}) VALUES (?, ?, ?, ?, ?)",
-                (post.message_id, post.session, post.file_path, post.sha256, post.posted_at),
+            # Listen learns of the status from WAHA and may have recorded it first, without the file.
+            completed = self._db.execute(
+                "UPDATE posts SET file_path = ?, sha256 = ?, posted_at = ? "
+                "WHERE message_id = ? AND session = ? AND sha256 = ''",
+                (post.file_path, post.sha256, post.posted_at, post.message_id, post.session),
             )
+            if not completed.rowcount:
+                self._db.execute(_INSERT_POST, astuple(post))
             if membership is not None:
                 self._db.execute(
                     "INSERT INTO publication_membership (message_id, publication_id, position) VALUES (?, ?, ?)",
                     (post.message_id, membership.publication_id, membership.position),
                 )
+
+    def add_external_post(self, post: Post) -> bool:
+        """Record a status that WAHA reported; False when it is already stored."""
+        with self._db:
+            return self._db.execute(f"{_INSERT_POST} ON CONFLICT DO NOTHING", astuple(post)).rowcount > 0
 
     def live_posts(self, session: str, now: int) -> list[Post]:
         """Return the posts WhatsApp still shows, oldest first."""
