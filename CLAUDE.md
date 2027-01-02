@@ -38,6 +38,7 @@ they are intentionally referenced, not imported.
   `uv run ruff format --check .`, `uv run mypy src tests`.
 - `start.bat publish <path>` (file or folder) posts to a real WhatsApp status. Use `--dry-run` unless the user asks for a real post.
 - WAHA (WEBJS) has no REST route for likes; they arrive only as `message.reaction` websocket events.
+  It cannot list own statuses either; those posted elsewhere arrive only as `message.any` events.
 
 ## Code Analysis
 

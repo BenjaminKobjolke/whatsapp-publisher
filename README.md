@@ -1,8 +1,8 @@
 # WhatsApp Publisher
 
 Command line tool that posts images and videos to your WhatsApp status through a local
-[WAHA](https://waha.devlike.pro/) server and records views, likes and replies in a SQLite file. It can also submit
-them to statistics-api, which feeds the statistics dashboard.
+[WAHA](https://waha.devlike.pro/) server and records views, likes and replies in a SQLite file, also for
+statuses you post on the phone. It can also submit them to statistics-api, which feeds the statistics dashboard.
 
 ## Requirements
 
@@ -37,13 +37,13 @@ start.bat submit
 | Command | What it does |
 |---|---|
 | `publish <path>` | Posts a single jpg, jpeg, png or mp4 file, or all of them in a folder one after another, in filename order. `--dry-run` only lists them and marks videos that will be shrunk. `--caption "<text>"` adds a caption to the first file that is posted, see [Captions](#captions). Stops if a file was already posted earlier; `--again` posts it anyway. |
-| `listen` | Records likes and replies as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
+| `listen` | Records likes, replies and [statuses posted elsewhere](#statuses-posted-elsewhere) as they arrive and updates views every 5 minutes, until you press Ctrl-C. Submits to statistics-api every hour if configured. |
 | `sync` | Updates the views of all posts from the last 24 hours once, then submits to statistics-api if configured. |
 | `stats` | Prints views, likes and replies per post. Emoji-only replies are shown, others are only counted. |
 | `submit` | Sends the recorded views, likes and replies of the last 30 days to statistics-api once. |
 
-**Start `listen` before you publish and keep it running.** WAHA reports likes and replies only as live
-events, so those sent while `listen` is not running can be lost. Views can be fetched at any time during the 24 hours.
+**Start `listen` before you publish and keep it running.** WAHA reports likes, replies and statuses posted elsewhere only
+as live events, so those sent while `listen` is not running can be lost. Views can be fetched at any time during the 24 hours.
 
 If posting fails, `publish` stops. Check on your phone whether the last file went online, then run the
 same command again: files recorded in the last 24 hours are skipped. Leave out `--caption` if the captioned file is
@@ -61,6 +61,16 @@ start of each caption file.
 
 Details: [docs/STATUS_PUBLISHING.md](docs/STATUS_PUBLISHING.md).
 
+### Statuses posted elsewhere
+
+While `listen` runs, it also records every status you post on the phone, in WhatsApp Web or with another tool. Views, likes,
+replies, `stats` and the statistics API then work as for published files. The start of the caption or text stands in for
+the file name, or `Phone post (video)` without one.
+
+- Statuses posted while `listen` is not running cannot be added later.
+- Each one appears individually, never as part of a series.
+- `publish` does not recognize their content, so it posts the same file again.
+
 ## Statistics API (optional)
 
 1. In `statistics-api`, create a supplier. The key is printed once:
@@ -75,8 +85,9 @@ Details: [docs/STATUS_PUBLISHING.md](docs/STATUS_PUBLISHING.md).
 
 Leave the API URL and supplier key empty to switch submitting off. Use one supplier per WhatsApp session.
 
-Sent per post: message ID, file name, **complete file path**, posting time, views, likes and number of replies. Everyone who may
-see the supplier in the dashboard can read the path. Viewer IDs, sender IDs, phone numbers and reply texts are never sent.
+Sent per post: message ID, file name, **complete file path**, posting time, views, likes and number of replies. For a status
+posted elsewhere, **the first 40 characters of its caption or text** replace name and path. Everyone who may see the
+supplier in the dashboard can read them. Viewer IDs, sender IDs, phone numbers and reply texts are never sent.
 
 While `listen` cannot read from WAHA, it reports that to statistics-api once per hour. The dashboard shows it until
 the tool submits again without a failure.
@@ -109,11 +120,12 @@ their listeners together. A later legacy upload for the same supplier can restor
   automatically if ffmpeg is installed and they are not longer than about 11 minutes. The original stays unchanged.
 - If the folder contains an unsupported file, or a too large one that cannot be shrunk, `publish` names it
   and posts nothing.
-- A file that was exported or compressed again counts as new, and posts made on the phone are not known to the tool.
+- A file that was exported or compressed again counts as new, and so does a file that was posted on the phone.
 - The audience is whatever the status privacy setting on your phone allows.
 - WhatsApp does not report viewers who turned off read receipts.
 - WhatsApp sends replies as normal chat messages, so `listen` receives every incoming message. It stores only
-  replies to posts of this tool, with text and sender, in the local SQLite file. It never logs message texts.
+  replies to recorded statuses, with text and sender, in the local SQLite file. It never logs message texts, except the
+  start of your own caption when the views of a status posted elsewhere cannot be updated.
 - Viewers are stored as WhatsApp IDs, which can be anonymous (`@lid`), not as names.
 
 Exit codes: 0 success, 1 failure, 2 invalid arguments, 130 interrupted.

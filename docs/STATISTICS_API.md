@@ -48,7 +48,9 @@ The API accepts 60 submissions per hour per network address, shared with all oth
 - `likes` counts people, whatever the emoji.
 - `replies` counts messages, so one person can count several times. Replies are recorded since 2026-12-24. For
   posts and days before 2026-12-25 without a recorded reply, null (unknown) is sent instead of 0.
-- `file_path` is the complete path. Everyone who may see the supplier in the dashboard can read it.
+- `file_path` is the complete path. For a [status posted elsewhere](STATUS_PUBLISHING.md#statuses-posted-elsewhere),
+  `file_name` and `file_path` both hold **the first 40 characters of its caption or text**. Everyone who may see the
+  supplier in the dashboard can read them.
 - Viewer IDs, sender IDs, phone numbers and reply texts are never sent.
 
 ## Troubleshooting

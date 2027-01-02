@@ -8,7 +8,7 @@ overview, see the [README](../README.md).
 | Command | Runs | Talks to WAHA through | Writes |
 |---|---|---|---|
 | `publish <path>` | Until all files are posted | HTTP | `posts` |
-| `listen` | Until Ctrl-C | Websocket for likes and replies, HTTP for views | `views`, `reactions`, `replies` |
+| `listen` | Until Ctrl-C | Websocket for statuses posted elsewhere, likes and replies, HTTP for views | `posts`, `views`, `reactions`, `replies` |
 | `sync` | Once, then submits if configured | HTTP | `views` |
 | `stats` | Once | Nothing, reads the database only | Nothing |
 | `submit` | Once | Nothing, sends the database content to statistics-api | Nothing |
@@ -18,6 +18,16 @@ over the websocket, so those sent while `listen` is not running can be lost. Vie
 time while the status is live. `listen` does so every 5 minutes, `sync` once.
 
 `submit` and the submits of `sync` and `listen` are described in [STATISTICS_API.md](STATISTICS_API.md).
+
+### Statuses posted elsewhere
+
+WAHA announces every new status of the account, wherever it was posted. `listen` records each one in `posts`, so that views,
+likes and replies are collected as for published files. WAHA cannot list own statuses, so one that was posted while
+`listen` was not connected stays unknown.
+
+- `file_path` holds the first 40 characters of the caption or text, or `Phone post (<type>)`. `sha256` is empty.
+- `publish` triggers the same event. Whichever command records the status first, the file's path and hash win.
+- Confirmed with a real video posted on the phone on 2027-01-02.
 
 ## Publishing
 
@@ -54,8 +64,8 @@ The hash depends only on the content, not on the name or folder. The most recent
 - `--dry-run` shows `repeat  1.jpg  (already posted on 2026-12-20 14:30)`, and with `--again`
   `post  1.jpg  (already posted on 2026-12-20 14:30)`.
 - After an error halfway, the same command with `--again` continues: files that just went online and were recorded are skipped.
-- A file that was exported, resized or compressed again has another hash and counts as new. Posts made on the phone, from
-  another session or by another publisher are not compared.
+- A file that was exported, resized or compressed again has another hash and counts as new. Statuses posted
+  elsewhere or from another session are not compared.
 
 ### Captions
 
@@ -103,7 +113,7 @@ Used with WAHA 2026.11.1, engine WEBJS.
 | Post an image | `POST /api/{session}/status/image` with a base64 `file` and an optional `caption` |
 | Post a video | `POST /api/{session}/status/video` with a base64 `file`, `convert: true` and an optional `caption` |
 | Viewers | `GET /api/{session}/chats/status@broadcast/messages/{id}`, field `_data.receipts.read` |
-| Likes and replies | `ws://<host>/ws?session=…&events=message.reaction&events=message` |
+| Likes, replies and own statuses | `ws://<host>/ws?session=…&events=message.reaction&events=message.any` |
 
 - Videos need the Docker image `devlikeapro/waha:chrome`. `convert` makes WAHA re-encode them to H.264
   before the upload, so the tool waits up to 10 minutes for the answer.
@@ -113,8 +123,11 @@ Used with WAHA 2026.11.1, engine WEBJS.
 - The raw message also has a `hasReaction` flag, but it does not say who reacted or with which emoji.
 - A reply to a status, even a single emoji, is a normal chat message. Its `replyTo.id` is the bare message ID
   of the post. Confirmed with real replies on 2026-12-24.
-- `message` reports every incoming chat message. Those that do not quote a post of this tool are dropped, and
-  message texts are never logged.
+- `message.any` reports every chat message, own ones included. Only own statuses and incoming messages that quote a
+  recorded status are stored. Message texts are not logged, except that `Views not updated` names a status posted
+  elsewhere by the start of its caption.
+- An own status has `fromMe: true` and `to: status@broadcast`. Its `source` is `app` even when `publish` sent it.
+- `GET /api/{session}/chats/status@broadcast/messages` returns an empty list, even while own statuses are online.
 
 Posting images, their views and a like were confirmed with real posts from 2026-12-22.
 
@@ -136,7 +149,8 @@ SQLite file at `DB_PATH`. Times are Unix seconds.
   participant can differ between payloads (`@lid` or `@c.us`), so the full ID is not a safe key.
 - Views and likes count each person once per post. Replies count every message.
 - A changed reaction replaces the old one, a withdrawn one is deleted.
-- Reactions and replies to statuses that this tool did not post are ignored.
+- An empty `sha256` marks a status posted elsewhere.
+- Reactions and replies to statuses that are not in `posts` are ignored.
 
 ## Troubleshooting
 
@@ -150,12 +164,12 @@ SQLite file at `DB_PATH`. Times are Unix seconds.
 | `install ffmpeg to have it shrunk` | Install ffmpeg, open a new terminal and check that `ffmpeg` and `ffprobe` start |
 | `too long to shrink` | Cut the video into parts of at most 11 minutes |
 | Views stay at 0 | Run `sync`. Viewers without read receipts are never reported |
-| Likes or replies are missing | `listen` was not running when they were sent |
+| Likes, replies or statuses posted elsewhere are missing | `listen` was not running when they were sent |
 
 ## Code
 
 All in `src/whatsapp_publisher/`: `cli.py` (commands), `publisher.py` (posting),
-`collector.py` (views, likes and replies), `submitter.py` (statistics API), `waha_client.py` (HTTP), `store.py` (SQLite),
+`collector.py` (views, own statuses, likes and replies), `submitter.py` (statistics API), `waha_client.py` (HTTP), `store.py` (SQLite),
 `models.py` (payload validation).
 
 File listing and checks, the hash and repeat check, progress messages and ffmpeg are in
